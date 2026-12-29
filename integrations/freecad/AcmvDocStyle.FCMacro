@@ -1,0 +1,74 @@
+# -*- coding: utf-8 -*-
+"""AcmvDocStyle.FCMacro — Standalone FreeCAD 26.3+ Macro for ACMV CP 83 styling & export.
+
+Author: AcmvDoc contributors
+Reads all colors, ACI indices, lineweights, and CP 83 layers from
+``config/acmv-doc-config.json``.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import sys
+import FreeCAD  # type: ignore
+
+# Ensure sibling ``acmv_doc`` package is importable when run from repo or Macro folder
+_THIS_DIR = Path(__file__).resolve().parent
+if str(_THIS_DIR) not in sys.path:
+    sys.path.insert(0, str(_THIS_DIR))
+
+from acmv_doc.freecad_bridge import (  # noqa: E402
+    apply_acmv_styling_in_freecad,
+    export_classification_report_csv,
+    export_cp83_dxf,
+    export_cp83_vector_pdf,
+)
+
+
+def run_macro(
+    config_path: str | None = None,
+    ifc_path: str | None = None,
+    export_dir: str | None = None,
+) -> None:
+    doc = FreeCAD.ActiveDocument
+    if doc is None:
+        FreeCAD.Console.PrintError(
+            "ACMV Macro: No active document. Open or import an IFC model first.\n"
+        )
+        return
+
+    summary, config, styled_pairs = apply_acmv_styling_in_freecad(
+        doc=doc,
+        config_path=config_path,
+        ifc_path=ifc_path,
+        assign_layers=True,
+    )
+    report = summary.format_text_report(config.source_path)
+    FreeCAD.Console.PrintMessage(report + "\n")
+
+    if export_dir:
+        out = Path(export_dir).expanduser().resolve()
+        out.mkdir(parents=True, exist_ok=True)
+        base = doc.Name or "ACMV_Plan"
+        dxf_path = export_cp83_dxf(styled_pairs, out / f"{base}_CP83.dxf")
+        pdf_path = export_cp83_vector_pdf(
+            styled_pairs,
+            out / f"{base}_CP83.pdf",
+            title=f"{base} — {config.standard_reference}",
+        )
+        csv_path = export_classification_report_csv(
+            summary, out / f"{base}_ACMV_Report.csv"
+        )
+        FreeCAD.Console.PrintMessage(
+            f"Exported CP 83 DXF: {dxf_path}\n"
+            f"Exported Vector PDF: {pdf_path}\n"
+            f"Exported Report CSV: {csv_path}\n"
+        )
+
+
+if __name__ in ("__main__", "AcmvDocStyle"):
+    run_macro(
+        config_path=os.environ.get("ACMV_CONFIG_PATH") or None,
+        export_dir=os.environ.get("ACMV_EXPORT_DIR") or None,
+    )

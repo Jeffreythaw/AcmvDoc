@@ -1,0 +1,18 @@
+schema_version = "1.0.0"
+
+id = "acmv_doc"
+version = "0.1.0"
+name = "ACMV Documentation Styling"
+tagline = "Apply Singapore CP 83 ACMV colors to Bonsai IFC models"
+maintainer = "AcmvDoc contributors"
+type = "add-on"
+blender_version_min = "4.2.0"
+
+license = [
+  "SPDX:GPL-3.0-or-later",
+]
+
+tags = ["3D View", "Material", "Pipeline"]
+
+[permissions]
+files = "Read acmv-doc-config.json preset and export CSV/CSS reports"

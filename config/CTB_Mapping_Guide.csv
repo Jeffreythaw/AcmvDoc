@@ -1,0 +1,19 @@
+ACI Color ID,RGB,Revit Proj LW (1-16),Revit Cut LW (1-16),CTB Lineweight (mm),Screening (%),Halftone,CP 83 Layer Name,System / Discipline,Notes
+8,"128,128,128",1,1,0.09,50,Yes,A-BASE-LINK,Architectural Link,RevitLinkInstance halftone grey background
+8,"128,128,128",1,1,0.09,50,Yes,S-STRC-LINK,Structural Link,RevitLinkInstance halftone grey background
+9,"168,168,168",1,1,0.13,50,Yes,M-COOR-LINK,Other MEP Coordination Link,Other MEP linked models muted for coordination
+9,"168,168,168",1,1,0.13,55,Yes,E-POWR,Electrical Services (Coordination),Muted light grey halftone for ceiling/riser coordination
+9,"168,168,168",1,1,0.13,55,Yes,P-PLBG,Plumbing & Sanitary Services (Coordination),"Muted light grey halftone; sanitary/water pipes muted via links or non-CHW systems"
+9,"168,168,168",1,1,0.13,55,Yes,F-FIRE,Fire Protection Services (Coordination),Muted light grey halftone so ACMV & Smoke Control stand out clearly
+150,"0,127,255",5,6,0.35,100,No,M-ACON-DUCT-SUPP,Supply Air (SA),"Supply air ductwork & fittings (Azure Blue, 0.35 mm)"
+140,"0,124,165",4,4,0.25,100,No,M-ACON-SUDF-DIFF,Supply Air Diffusers (SAD),Supply air diffusers & linear slot diffusers (0.25 mm)
+210,"204,0,153",5,6,0.35,100,No,M-ACON-DUCT-RETN,Return Air (RA),"Return air ductwork & fittings (Deep Magenta, 0.35 mm)"
+220,"165,0,124",4,4,0.25,100,No,M-ACON-REDF-GRIL,Return / Exhaust Air Grilles (RAG/EAG),Return & exhaust grilles / registers (0.25 mm)
+32,"165,82,0",5,6,0.35,100,No,M-ACON-DUCT-EXHT,Exhaust Air (EA),"General/toilet/kitchen exhaust ductwork (Ochre Brown, 0.35 mm)"
+92,"0,153,76",5,6,0.35,100,No,M-ACON-DUCT-FRSH,Fresh / Outdoor Air (FA/OA),"Fresh / outdoor air intake & makeup air ductwork (Medium Green, 0.35 mm)"
+1,"255,0,0",6,7,0.50,100,No,M-MEVS-SMOK-SMOK,Smoke Control / Pressurization (SCDF),"Engineered smoke control, staircase pressurization & smoke purge (Red, bold 0.50 mm)"
+170,"0,63,255",4,5,0.25,100,No,M-MEVS-STRC-STRC,Mechanical Ventilation Plenums & Supports,"Mechanical ventilation shafts, plenums & structural framing elements (0.25 mm)"
+5,"0,0,255",5,6,0.35,100,No,M-CWAT-CHWS,Chilled Water Supply (CHWS),"Chilled water supply piping & valves (Blue, 0.35 mm)"
+130,"0,165,165",5,6,0.35,100,No,M-CWAT-CHWR,Chilled Water Return (CHWR),"Chilled water return piping & valves (Teal, 0.35 mm)"
+42,"165,124,0",4,5,0.25,100,No,M-CWAT-COND,Condensate Drain (CD),"ACMV condensate drain piping (Olive Gold, 0.25 mm)"
+7,"0,0,0",5,6,0.50,100,No,M-ACON-EQPT-EQPT,ACMV Equipment (AHU / FCU / Chiller / Fans),"AHU, FCU, PAU, Chillers, Cooling Towers, Fans & Pumps (Black/White ACI 7, 0.50 mm)"

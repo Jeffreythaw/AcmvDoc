@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RevitAddIns>
+  <AddIn Type="Application">
+    <Name>ACMV Documentation &amp; Export</Name>
+    <Assembly>AcmvDoc\AcmvDoc.Revit.dll</Assembly>
+    <AddInId>6A3C5E8F-9B42-4D7E-A62F-2B8D1E4F9A10</AddInId>
+    <FullClassName>AcmvDoc.Revit.Application</FullClassName>
+    <VendorId>ACMVDOC</VendorId>
+    <VendorDescription>AcmvDoc contributors - ACMV / MEP Revit Documentation &amp; CP 83 Export Add-in</VendorDescription>
+  </AddIn>
+</RevitAddIns>
