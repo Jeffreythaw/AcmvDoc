@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RevitAddIns>
+  <AddIn Type="Application">
+    <Name>ACMV Schematic</Name>
+    <Assembly>AcmvDoc\AcmvDoc.Schematic.dll</Assembly>
+    <AddInId>8C4F2A19-5E7B-4D3A-91C6-7F3E0B2D8E45</AddInId>
+    <FullClassName>AcmvDoc.Schematic.SchematicApplication</FullClassName>
+    <VendorId>ACMVDOC</VendorId>
+    <VendorDescription>AcmvDoc contributors - ACMV / MEP Schematic Add-in</VendorDescription>
+  </AddIn>
+</RevitAddIns>

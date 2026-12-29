@@ -54,6 +54,12 @@ public static class AcmvDocConfigLoader
         "R2007", "R2010", "R2013", "R2018"
     };
 
+    private static readonly HashSet<string> ValidSchematicSymbols = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Equipment", "Pump", "Fan", "Valve", "Damper", "AirTerminal", "Sprinkler", "PlumbingFixture",
+        "Panel", "ElectricalLoad", "Controller", "BmsPoint", "GenericBox"
+    };
+
     public static string Serialize(AcmvDocConfig config)
     {
         ArgumentNullException.ThrowIfNull(config);
@@ -206,6 +212,19 @@ public static class AcmvDocConfigLoader
 
         if (string.IsNullOrWhiteSpace(config.Output.OutputRootSubfolder))
             errors.Add("Output.OutputRootSubfolder is required.");
+
+        if (config.Schematic is not null)
+        {
+            if (config.Schematic.FlowBalanceTolerancePercent < 0 || config.Schematic.FlowBalanceTolerancePercent > 100)
+                errors.Add($"Schematic.FlowBalanceTolerancePercent ({config.Schematic.FlowBalanceTolerancePercent}) must be between 0 and 100.");
+
+            for (var i = 0; i < config.Schematic.SymbolMappings.Count; i++)
+            {
+                var rule = config.Schematic.SymbolMappings[i];
+                if (string.IsNullOrWhiteSpace(rule.Symbol) || !ValidSchematicSymbols.Contains(rule.Symbol))
+                    errors.Add($"Schematic.SymbolMappings[{i}].Symbol '{rule.Symbol}' is invalid.");
+            }
+        }
 
         return errors;
     }

@@ -140,6 +140,31 @@ public static partial class Cp83LayerMapper
             }
         }
 
+        // Schematic Drafting View line subcategories -> CP 83 layers & exact ACI colors from config
+        foreach (var sysPreset in config.AcmvSystems)
+        {
+            if (string.IsNullOrWhiteSpace(sysPreset.Key) || string.IsNullOrWhiteSpace(sysPreset.Cp83LayerBase))
+                continue;
+
+            var subCatName = $"ACMV_SCHEM_{sysPreset.Key}";
+            rules.Add(new DwgLayerMappingRule(
+                "Lines",
+                subCatName,
+                sysPreset.Cp83LayerBase,
+                sysPreset.Cp83SystemModifier,
+                sysPreset.AciColor,
+                sysPreset.AciColor,
+                false,
+                $"Schematic Lines ({sysPreset.DisplayName})"));
+        }
+
+        var eqptAci = config.AcmvSystems
+            .FirstOrDefault(s => string.Equals(s.Key, "AcmvEquipment", StringComparison.OrdinalIgnoreCase))?.AciColor ?? 7;
+        var gridAci = config.Links.Architectural.AciColor;
+
+        rules.Add(new DwgLayerMappingRule("Lines", "ACMV_SCHEM_EQPT", EquipmentBase, "EQPT", eqptAci, eqptAci, false, "Schematic Equipment & Device Symbols"));
+        rules.Add(new DwgLayerMappingRule("Lines", "ACMV_SCHEM_GRID", "A-GRID-", "LINE", gridAci, gridAci, false, "Schematic Level Bands & Legend Frame"));
+
         return rules;
     }
 

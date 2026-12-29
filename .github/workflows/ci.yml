@@ -10,9 +10,23 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
-      - run: dotnet build AcmvDoc.sln -c "Release R25"
-      - run: dotnet build AcmvDoc.sln -c "Release R26"
+      - run: dotnet build AcmvDoc.sln -c "Release R25" -p:DebugType=None -p:DebugSymbols=false
+      - run: dotnet build AcmvDoc.sln -c "Release R26" -p:DebugType=None -p:DebugSymbols=false
       - run: dotnet test tests/AcmvDoc.Core.Tests -c Release
+      - name: Verify .addin manifests and DLL path cleanliness
+        run: |
+          test -f manifests/AcmvDoc.addin
+          test -f manifests/AcmvDoc.Schematic.addin
+          for dll in \
+            "src/AcmvDoc.Revit/bin/Release R25/Revit2025/AcmvDoc.Core.dll" \
+            "src/AcmvDoc.Revit/bin/Release R25/Revit2025/AcmvDoc.Revit.dll" \
+            "src/AcmvDoc.Schematic/bin/Release R25/Revit2025/AcmvDoc.Schematic.dll" \
+            "src/AcmvDoc.Revit/bin/Release R26/Revit2026/AcmvDoc.Core.dll" \
+            "src/AcmvDoc.Revit/bin/Release R26/Revit2026/AcmvDoc.Revit.dll" \
+            "src/AcmvDoc.Schematic/bin/Release R26/Revit2026/AcmvDoc.Schematic.dll"; do
+            test -f "$dll"
+            ! LC_ALL=C grep -q "/Users/" "$dll"
+          done
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

@@ -1,3 +1,8 @@
+Third-Party Notices for AcmvDoc (v0.2.0)
+
+1. Nice3point.Revit.Extensions (2025.2.6 / 2026.1.6)
+Bundled with both Documentation & Export (AcmvDoc.Revit.dll) and Schematic (AcmvDoc.Schematic.dll).
+
 MIT License
 
 Copyright (c) 2021 Nice3point
@@ -20,3 +25,7 @@ NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
 LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+2. Compile-Time & Host Runtime References (Not Redistributed)
+- Autodesk Revit API assemblies (RevitAPI.dll, RevitAPIUI.dll) are referenced at compile time via Nice3point.Revit.Api.* (ExcludeAssets=runtime) and provided at runtime by Autodesk Revit 2025 / 2026.
+- .NET 8 Windows Desktop / System.Windows.Forms runtime assemblies are provided by the host Autodesk Revit 2025 / 2026 runtime environment.

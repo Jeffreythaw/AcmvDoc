@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-APP_VERSION="${APP_VERSION:-0.1.0}"
+APP_VERSION="${APP_VERSION:-0.2.0}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 R25_OUT="${ROOT_DIR}/src/AcmvDoc.Revit/bin/Release R25/Revit2025"
 R26_OUT="${ROOT_DIR}/src/AcmvDoc.Revit/bin/Release R26/Revit2026"
+R25_SCHEM_OUT="${ROOT_DIR}/src/AcmvDoc.Schematic/bin/Release R25/Revit2025"
+R26_SCHEM_OUT="${ROOT_DIR}/src/AcmvDoc.Schematic/bin/Release R26/Revit2026"
 DIST_DIR="${ROOT_DIR}/dist"
 NSI_SCRIPT="${ROOT_DIR}/installer/AcmvDoc.nsi"
 INSTALLER_EXE="${DIST_DIR}/AcmvDoc-Setup-${APP_VERSION}.exe"
@@ -18,20 +20,30 @@ require_cmd() {
   fi
 }
 
+sha256_file() {
+  if command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | awk '{print $1}'
+  elif command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | awk '{print $1}'
+  else
+    echo "unavailable"
+  fi
+}
+
 require_cmd dotnet
 require_cmd makensis
 
-echo "==> [1/5] Building Revit 2025 (Release R25, v${APP_VERSION})..."
+echo "==> [1/6] Building Revit 2025 (Release R25, v${APP_VERSION})..."
 dotnet build "${ROOT_DIR}/AcmvDoc.sln" -c "Release R25" -p:Version="${APP_VERSION}" -p:DebugType=None -p:DebugSymbols=false --no-incremental
 
-echo "==> [2/5] Building Revit 2026 (Release R26, v${APP_VERSION})..."
+echo "==> [2/6] Building Revit 2026 (Release R26, v${APP_VERSION})..."
 dotnet build "${ROOT_DIR}/AcmvDoc.sln" -c "Release R26" -p:Version="${APP_VERSION}" -p:DebugType=None -p:DebugSymbols=false --no-incremental
 
-echo "==> [3/5] Running Core unit tests..."
+echo "==> [3/6] Running Core unit tests..."
 dotnet test "${ROOT_DIR}/tests/AcmvDoc.Core.Tests/AcmvDoc.Core.Tests.csproj" -c Release
 
-echo "==> [4/5] Verifying expected payload files for R25 and R26..."
-EXPECTED_FILES=(
+echo "==> [4/6] Verifying expected payload files and shared DLL parity for R25 and R26..."
+DOC_EXPECTED_FILES=(
   "AcmvDoc.addin"
   "AcmvDoc.Revit.dll"
   "AcmvDoc.Core.dll"
@@ -41,36 +53,96 @@ EXPECTED_FILES=(
   "Config/CTB_Mapping_Guide.csv"
 )
 
+SCHEM_EXPECTED_FILES=(
+  "AcmvDoc.Schematic.addin"
+  "AcmvDoc.Schematic.dll"
+  "AcmvDoc.Core.dll"
+  "Nice3point.Revit.Extensions.dll"
+  "AcmvDoc.Schematic.deps.json"
+  "Config/acmv-doc-config.json"
+  "Config/CTB_Mapping_Guide.csv"
+)
+
 for dir in "${R25_OUT}" "${R26_OUT}"; do
-  for rel in "${EXPECTED_FILES[@]}"; do
+  for rel in "${DOC_EXPECTED_FILES[@]}"; do
     if [[ ! -f "${dir}/${rel}" ]]; then
-      echo "ERROR: Missing expected payload file: ${dir}/${rel}" >&2
+      echo "ERROR: Missing expected Documentation payload file: ${dir}/${rel}" >&2
       exit 1
     fi
   done
 
-  # Guard against newly added runtime DLLs not yet listed in AcmvDoc.nsi
   while IFS= read -r dll_path; do
     dll_name="$(basename "${dll_path}")"
     case "${dll_name}" in
       AcmvDoc.Revit.dll|AcmvDoc.Core.dll|Nice3point.Revit.Extensions.dll)
         ;;
       *)
-        echo "ERROR: Unexpected DLL in build output (${dll_path}); add it to installer/AcmvDoc.nsi and scripts/build-installer.sh." >&2
+        echo "ERROR: Unexpected DLL in Documentation build output (${dll_path}); add it to installer/AcmvDoc.nsi and scripts/build-installer.sh." >&2
         exit 1
         ;;
     esac
   done < <(find "${dir}" -maxdepth 1 -type f -name '*.dll' | sort)
 done
 
+for dir in "${R25_SCHEM_OUT}" "${R26_SCHEM_OUT}"; do
+  for rel in "${SCHEM_EXPECTED_FILES[@]}"; do
+    if [[ ! -f "${dir}/${rel}" ]]; then
+      echo "ERROR: Missing expected Schematic payload file: ${dir}/${rel}" >&2
+      exit 1
+    fi
+  done
+
+  while IFS= read -r dll_path; do
+    dll_name="$(basename "${dll_path}")"
+    case "${dll_name}" in
+      AcmvDoc.Schematic.dll|AcmvDoc.Core.dll|Nice3point.Revit.Extensions.dll)
+        ;;
+      *)
+        echo "ERROR: Unexpected DLL in Schematic build output (${dll_path}); add it to installer/AcmvDoc.nsi and scripts/build-installer.sh." >&2
+        exit 1
+        ;;
+    esac
+  done < <(find "${dir}" -maxdepth 1 -type f -name '*.dll' | sort)
+done
+
+# Verify shared DLLs match identically between Documentation and Schematic outputs per Revit year
+for pair in "${R25_OUT}:${R25_SCHEM_OUT}" "${R26_OUT}:${R26_SCHEM_OUT}"; do
+  doc_dir="${pair%%:*}"
+  schem_dir="${pair##*:}"
+  for shared_dll in "AcmvDoc.Core.dll" "Nice3point.Revit.Extensions.dll"; do
+    h1="$(sha256_file "${doc_dir}/${shared_dll}")"
+    h2="$(sha256_file "${schem_dir}/${shared_dll}")"
+    if [[ "${h1}" != "${h2}" ]]; then
+      echo "ERROR: Shared DLL mismatch for ${shared_dll} between ${doc_dir} (${h1}) and ${schem_dir} (${h2})." >&2
+      exit 1
+    fi
+  done
+done
+
+echo "==> [5/6] Checking built DLLs for leaked host /Users/ paths..."
+for dll_path in \
+  "${R25_OUT}/AcmvDoc.Core.dll" \
+  "${R25_OUT}/AcmvDoc.Revit.dll" \
+  "${R25_SCHEM_OUT}/AcmvDoc.Schematic.dll" \
+  "${R26_OUT}/AcmvDoc.Core.dll" \
+  "${R26_OUT}/AcmvDoc.Revit.dll" \
+  "${R26_SCHEM_OUT}/AcmvDoc.Schematic.dll"; do
+  if LC_ALL=C grep -q "/Users/" "${dll_path}"; then
+    echo "ERROR: Host path '/Users/' found embedded in ${dll_path}!" >&2
+    exit 1
+  fi
+done
+
 mkdir -p "${DIST_DIR}"
 
-echo "==> [5/5] Building NSIS installer -> ${INSTALLER_EXE}..."
+echo "==> [6/6] Building NSIS installer -> ${INSTALLER_EXE}..."
 makensis \
   -V3 \
   -DAPP_VERSION="${APP_VERSION}" \
   -DR25_DIR="${R25_OUT}" \
   -DR26_DIR="${R26_OUT}" \
+  -DR25_SCHEM_DIR="${R25_SCHEM_OUT}" \
+  -DR26_SCHEM_DIR="${R26_SCHEM_OUT}" \
   -DOUT_FILE="${INSTALLER_EXE}" \
   "${NSI_SCRIPT}"
 
@@ -80,13 +152,7 @@ if [[ ! -f "${INSTALLER_EXE}" ]]; then
 fi
 
 SIZE_BYTES="$(wc -c < "${INSTALLER_EXE}" | tr -d ' ')"
-if command -v shasum >/dev/null 2>&1; then
-  SHA256="$(shasum -a 256 "${INSTALLER_EXE}" | awk '{print $1}')"
-elif command -v sha256sum >/dev/null 2>&1; then
-  SHA256="$(sha256sum "${INSTALLER_EXE}" | awk '{print $1}')"
-else
-  SHA256="(unavailable)"
-fi
+SHA256="$(sha256_file "${INSTALLER_EXE}")"
 
 echo ""
 echo "Build complete:"

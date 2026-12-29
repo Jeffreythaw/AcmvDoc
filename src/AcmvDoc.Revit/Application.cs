@@ -95,6 +95,10 @@ public sealed class Application : IExternalApplication
             // Tab already exists (either another custom add-in tab or a built-in Revit tab;
             // if it is a built-in tab, GetRibbonPanels/CreateRibbonPanel below will throw and trigger fallback).
         }
+        catch (Autodesk.Revit.Exceptions.InvalidOperationException)
+        {
+            // Defensive guard if tab creation reports already-present state; GetRibbonPanels/CreateRibbonPanel below verifies usability.
+        }
 
         return application.GetRibbonPanels(tabName)
             .FirstOrDefault(p => string.Equals(p.Name, PanelName, StringComparison.OrdinalIgnoreCase))

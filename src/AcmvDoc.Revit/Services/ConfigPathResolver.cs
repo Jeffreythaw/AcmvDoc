@@ -1,89 +1,39 @@
 using System.Reflection;
-using System.Text;
 using AcmvDoc.Core.Config;
-using AcmvDoc.Core.Export;
-using AcmvDoc.Core.Models;
-using AcmvDoc.Core.Standards;
 
 namespace AcmvDoc.Revit.Services;
 
 /// <summary>
-/// Resolves and initializes the editable acmv-doc-config.json and CTB_Mapping_Guide.csv folder.
-/// Uses %AppData%\AcmvDoc\ so users can tweak colors/lineweights without touching Program Files.
+/// Resolves and initializes the editable acmv-doc-config.json, CTB_Mapping_Guide.csv,
+/// and tab-name.txt in %AppData%\AcmvDoc\ by delegating to AcmvDoc.Core.Config.UserConfigStorage.
 /// </summary>
 public static class ConfigPathResolver
 {
-    public const string ConfigFileName = "acmv-doc-config.json";
-    public const string CtbGuideFileName = "CTB_Mapping_Guide.csv";
-    public const string TabNameFileName = TabNameResolver.TabNameFileName;
+    public const string ConfigFileName = UserConfigStorage.ConfigFileName;
+    public const string CtbGuideFileName = UserConfigStorage.CtbGuideFileName;
+    public const string TabNameFileName = UserConfigStorage.TabNameFileName;
 
-    public static string GetUserConfigDirectory()
-    {
-        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-        if (string.IsNullOrWhiteSpace(appData))
-        {
-            appData = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? AppContext.BaseDirectory;
-        }
+    private static string? GetAssemblyDirectory() =>
+        Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
 
-        return Path.Combine(appData, "AcmvDoc");
-    }
+    public static string GetUserConfigDirectory() =>
+        UserConfigStorage.GetUserConfigDirectory(GetAssemblyDirectory());
 
-    public static string GetConfigFilePath() => Path.Combine(GetUserConfigDirectory(), ConfigFileName);
+    public static string GetConfigFilePath() =>
+        UserConfigStorage.GetConfigFilePath(GetAssemblyDirectory());
 
-    public static string GetCtbGuideFilePath() => Path.Combine(GetUserConfigDirectory(), CtbGuideFileName);
+    public static string GetCtbGuideFilePath() =>
+        UserConfigStorage.GetCtbGuideFilePath(GetAssemblyDirectory());
 
-    public static string GetTabNameFilePath() => Path.Combine(GetUserConfigDirectory(), TabNameFileName);
+    public static string GetTabNameFilePath() =>
+        UserConfigStorage.GetTabNameFilePath(GetAssemblyDirectory());
 
-    public static string ResolveRibbonTabName() => TabNameResolver.ReadFromFile(GetTabNameFilePath());
+    public static string ResolveRibbonTabName() =>
+        UserConfigStorage.ResolveRibbonTabName(GetAssemblyDirectory());
 
-    public static string EnsureConfigInitialized()
-    {
-        var configDir = GetUserConfigDirectory();
-        Directory.CreateDirectory(configDir);
+    public static string EnsureConfigInitialized() =>
+        UserConfigStorage.EnsureInitialized(GetAssemblyDirectory());
 
-        var targetConfigPath = Path.Combine(configDir, ConfigFileName);
-        if (!File.Exists(targetConfigPath))
-        {
-            var bundledPath = Path.Combine(
-                Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? AppContext.BaseDirectory,
-                "Config",
-                ConfigFileName);
-
-            if (File.Exists(bundledPath))
-            {
-                File.Copy(bundledPath, targetConfigPath, overwrite: false);
-            }
-            else
-            {
-                var defaults = AcmvDocConfigDefaults.CreateDefault();
-                AcmvDocConfigLoader.SaveToFile(targetConfigPath, defaults);
-            }
-        }
-
-        var ctbPath = Path.Combine(configDir, CtbGuideFileName);
-        if (!File.Exists(ctbPath))
-        {
-            var loaded = AcmvDocConfigLoader.LoadFromFile(targetConfigPath);
-            var cfg = loaded.IsValid && loaded.Config is not null
-                ? loaded.Config
-                : AcmvDocConfigDefaults.CreateDefault();
-
-            var entries = AciColorTable.BuildCtbMappingEntries(cfg);
-            DrawingRegisterWriter.WriteCtbMappingGuide(ctbPath, entries);
-        }
-
-        var tabNamePath = Path.Combine(configDir, TabNameFileName);
-        if (!File.Exists(tabNamePath))
-        {
-            File.WriteAllText(tabNamePath, TabNameResolver.DefaultTabName, new UnicodeEncoding(bigEndian: false, byteOrderMark: true));
-        }
-
-        return targetConfigPath;
-    }
-
-    public static ConfigLoadResult LoadActiveConfig(out string configPath)
-    {
-        configPath = EnsureConfigInitialized();
-        return AcmvDocConfigLoader.LoadFromFile(configPath);
-    }
+    public static ConfigLoadResult LoadActiveConfig(out string configPath) =>
+        UserConfigStorage.LoadActiveConfig(GetAssemblyDirectory(), out configPath);
 }

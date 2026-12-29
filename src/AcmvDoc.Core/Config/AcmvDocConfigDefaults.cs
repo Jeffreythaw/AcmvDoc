@@ -367,7 +367,8 @@ public static class AcmvDocConfigDefaults
                 DrawingRegisterFileName = "Drawing_Register.csv",
                 CtbMappingFileName = "CTB_Mapping_Guide.csv",
                 FileNamePattern = "{SheetNumber}_{SheetName}_{Revision}"
-            }
+            },
+            Schematic = SchematicConfig.CreateDefault()
         };
     }
 }

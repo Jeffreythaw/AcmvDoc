@@ -1,26 +1,77 @@
 # AcmvDoc
 
-> **v0.1.0 pre-release. The installer and add-in have not been tested in Windows Revit.** Test on a copy of a model before issuing drawings. AutoCAD plot output also needs visual verification.
+> **v0.2.0 pre-release. The installer and add-ins (Documentation & Export and Schematic) have not been tested in Windows Revit.** Test on a copy of a model before issuing drawings. AutoCAD plot output and generated schematics also need visual verification.
 
-AcmvDoc uses [one ACMV preset](config/acmv-doc-config.json) for documentation and export. Check project layer requirements and the Revit line weight table before plotting.
+AcmvDoc uses [one ACMV preset](config/acmv-doc-config.json) for Revit documentation, CP 83 export, and automated schematic drafting. Check project layer requirements, symbol mappings, and the Revit line weight table before plotting.
 
 ## Windows installation
 
-Close Revit. Download `AcmvDoc-Setup-0.1.0.exe` from the pre-release assets, double-click it, select Revit 2025 and/or 2026, choose a ribbon tab name (default `ACMV`) and finish setup. Restart Revit and open the Documentation & Export panel. Select your target views or sheets before applying the template. With no selected sheets the export uses the active sheet or falls back to the project sheet list.
+Close Revit. Download `AcmvDoc-Setup-0.2.0.exe` from the release assets, double-click it, and choose the add-in component(s) per detected Revit version (2025 and/or 2026):
 
-The installer targets the current Windows user. Uninstall via Windows Installed Apps or `%LocalAppData%\AcmvDoc\Uninstall.exe`. Editable settings in `%AppData%\AcmvDoc` are retained. The version-specific Addins folders contain replaceable bundled defaults.
+- **Documentation & Export** (`AcmvDoc.addin` / `AcmvDoc.Revit.dll`): View Template setup, Vector PDF + CP 83 DWG batch export, Drawing Register, and Config Folder commands.
+- **Schematic** (`AcmvDoc.Schematic.addin` / `AcmvDoc.Schematic.dll`): Pre-check and Drafting View generator with **MEP Schematic**, **Electrical SLD**, and **BMS Schematic** commands under the **Schematic** panel.
+
+Both components are selected by default and at least one component must be chosen. Either component works independently when installed alone; when both are installed together, they share the same ribbon tab configured in `%AppData%\AcmvDoc\tab-name.txt` (default `ACMV`) regardless of load order and share a single aligned copy of `AcmvDoc.Core.dll` and `Nice3point.Revit.Extensions.dll` per Revit version.
+
+### Modify, upgrade, uninstall, and silent install
+
+- **Modify**: Re-run `AcmvDoc-Setup-0.2.0.exe` to see currently installed components, add missing ones, or uncheck components to remove them.
+- **Upgrade from v0.1.0**: Run `AcmvDoc-Setup-0.2.0.exe` directly over v0.1.0. Existing `Documentation & Export` assemblies are upgraded in place and `%AppData%\AcmvDoc\` is preserved.
+- **Uninstall**: Uninstall via Windows Installed Apps or `%LocalAppData%\AcmvDoc\Uninstall.exe`. Editable settings (`acmv-doc-config.json`, `CTB_Mapping_Guide.csv`, `tab-name.txt`) in `%AppData%\AcmvDoc\` are never deleted.
+- **Silent install examples**:
+
+```bat
+AcmvDoc-Setup-0.2.0.exe /S
+AcmvDoc-Setup-0.2.0.exe /S /COMPONENTS=doc
+AcmvDoc-Setup-0.2.0.exe /S /COMPONENTS=schematic /REVIT=2026
+AcmvDoc-Setup-0.2.0.exe /S /COMPONENTS=doc,schematic /REVIT=2025,2026 /TABNAME=ACMV
+```
+
+## Schematic add-in (`Schematic` panel)
+
+All three schematic commands run a **pre-check before opening any Revit transaction**, render through a single Drafting View engine using native detail lines, arcs, filled regions, and text notes (no external Revit families required), tag every generated element with **Extensible Storage** so re-running updates only add-in-owned geometry and keeps separately added user notes and lines (dimensions attached to generated lines are removed with them; an existing Drafting View not made by the add-in is never drawn over), and verify drawn equipment/terminal counts after rendering. Place any generated Drafting View onto a Sheet to export with the existing **Export PDF + DWG Pack** command.
+
+### Pre-check and post-draw verification
+
+- **Errors** (block drawing by default): unconnected MEP connectors, disconnected/broken system fragments, missing source equipment, empty selection, electrical panel feed cycles, or invalid/unmatched BMS CSV rows.
+- **Warnings** (advisory): missing Mark, missing Size, missing Flow, duplicate Marks, missing Level, flow direction conflicts (`In`-`In` / `Out`-`Out`), flow balance mismatches beyond `Schematic.FlowBalanceTolerancePercent` in `acmv-doc-config.json` (default `5%`), and unknown-system elements.
+- Every finding lists its Revit `ElementId`, supports click-to-select & zoom in the model, and exports to CSV.
+- If errors exist, the user must explicitly choose **Draw anyway**; broken locations and the header are stamped **`INCOMPLETE - see check report`**.
+- After rendering, the add-in compares the graph's total equipment/terminal count (including grouped items) against the drawn Drafting View count and alerts the user on any mismatch.
+
+### 1. MEP Schematic
+
+- Dynamically lists all `PipingSystem` and `MechanicalSystem` instances from the active Revit model (no hardcoded system names): CHWS/CHWR, condenser water, condensate, refrigerant, supply/return/exhaust/fresh air, smoke control, domestic water, sanitary, fire protection, and custom systems.
+- Draws one or multiple systems together (e.g. supply + return) with horizontal level bands, separated vertical riser columns per system, and separated upper/lower horizontal header lanes.
+- Uses project-unit labels: pipes show size + flow (plus slope on drain/sloped runs); ducts show `W×H` or `Ø` + airflow. Missing values are always marked `TBC` and never guessed.
+- Selects symbols by category / PartType / keywords from `Schematic.SymbolMappings` in `acmv-doc-config.json` (`Equipment`, `Pump`, `Fan`, `Valve`, `Damper`, `AirTerminal`, `Sprinkler`, `PlumbingFixture`). Unknown categories render as a plain labeled box (`GenericBox`) without guessing.
+- Groups repeated branch terminals by default (e.g. `SAD x 12`, `SPR x 8`), configurable per run or via `Schematic.GroupRepeatedTerminalsByDefault`.
+- Resolves line colors and weights from matching `AcmvSystems` rules in `acmv-doc-config.json` first, falling back to the Revit `MEPSystemType` line graphics when no config rule matches.
+
+### 2. Electrical SLD
+
+- Builds a top-down **MSB → SMSB → DB → Final Load** tree from Revit `ElectricalSystem` circuits, panels (`BaseEquipment`), and connected elements, with cycle detection for panel loops.
+- Uses only parameters present in the model (panel name, circuit number, rating, wire size, voltage, poles/phase, apparent load). Missing values are marked `TBC`; breaker ratings and cable sizes are never calculated or guessed.
+- Groups multiple end loads cleanly by circuit (e.g. `Ckt L1: Lighting Fixtures x 8`).
+- Stamps **`For coordination only - to be verified by responsible engineer`** on the view.
+
+### 3. BMS Schematic
+
+- Reads existing control / data / communication circuits and devices from the Revit model.
+- Auto-generates a BMS Points CSV template populated with selected equipment (`AHU`, `FCU`, `Pump`, `Fan`, `Chiller`), then parses user-filled `AI` / `AO` / `DI` / `DO` rows strictly to draw **Controller → Equipment → Points** without fabricating any point absent from the CSV.
+- Stamps **`For coordination only - to be verified by responsible engineer`** on the view.
 
 ## Application support
 
 | Application | Available | Limits |
 | --- | --- | --- |
-| Revit 2025 / 2026 | View template, sheet PDF and DWG, CSV register | Windows host verification pending. Some views may rasterize. |
+| Revit 2025 / 2026 | View template, sheet PDF & CP 83 DWG, CSV register, MEP/SLD/BMS Schematics + Pre-Check | Windows host verification pending. Some 3D/shaded views may rasterize. |
 | Blender with Bonsai | IFC materials, classification CSV and SVG CSS | No sheet PDF or DWG export |
 | FreeCAD | IFC styling, Draft layers, plan DXF, PDF and CSV | Requires a separate preset copy or environment variable |
 | CADCraft | Metric DXF template, layer updates and CLI generation | No in-app extension. Existing entity overrides remain. |
 | AutoCAD | Two CTB alternatives | ACI 9 has one screening per plot style, either 50% or 55% |
 
-- [Blender](integrations/blender/README.md) — Enable Bonsai. Run `python3 integrations/blender/build_extension.py` and install `integrations/blender/dist/acmv_doc-0.1.0.zip` via Extensions → Install from Disk. Open an IFC project and choose ACMV → Apply ACMV Colors.
+- [Blender](integrations/blender/README.md) — Enable Bonsai. Run `python3 integrations/blender/build_extension.py` and install the generated zip via Extensions → Install from Disk. Open an IFC project and choose ACMV → Apply ACMV Colors.
 - [FreeCAD](integrations/freecad/README.md) — Copy `integrations/freecad` to the user Mod folder as `acmv_doc`. Set `ACMV_CONFIG_PATH` to the absolute preset JSON path or copy the JSON into the workbench's config folder. Restart and select the ACMV workbench.
 - [CADCraft](integrations/cadcraft/README.md) — Open `integrations/cadcraft/ACMV.dxf`, Save As a new drawing and use ByLayer. With ezdxf installed, run `python3 integrations/cadcraft/acmv.py adjusted.dxf --source existing.dxf` for an existing drawing.
 
@@ -28,7 +79,7 @@ Revit matches uppercase codes of up to four letters at the start/end of the valu
 
 ## Build and test
 
-Use .NET 8 SDK, Python 3.12 and NSIS 3 with Bash for packaging. From the repository root run
+Use .NET 8 SDK, Python 3.12 and NSIS 3 with Bash for packaging. From the repository root run:
 
 ```sh
 dotnet build AcmvDoc.sln -c "Release R25"
@@ -40,13 +91,13 @@ python3 -m unittest discover -s tests/integrations
 bash scripts/build-installer.sh
 ```
 
-The installer is written to `dist/`. CI skips the CADCraft CLI test when the app is absent. Blender and FreeCAD host checks live under `tests/integrations/run_*_e2e.py` and require the corresponding applications.
+The installer is written to `dist/AcmvDoc-Setup-0.2.0.exe`. CI skips the CADCraft CLI test when the app is absent. Blender and FreeCAD host checks live under `tests/integrations/run_*_e2e.py` and require the corresponding applications.
 
 ## Licensing
 
 [MIT](LICENSE) applies to AcmvDoc except the [Blender extension](integrations/blender/acmv_doc/blender_manifest.toml), distributed under [GPL-3.0-or-later](integrations/blender/acmv_doc/COPYING). Shared preset data remains MIT. Distribute the extension with its corresponding source and licenses.
 
-The installer includes Nice3point.Revit.Extensions 2025.2.6 / 2026.1.6 under [MIT](NOTICE.txt). Autodesk Revit API assemblies are compile-time references supplied at runtime by Revit. The CADCraft helper uses separately installed ezdxf (MIT). Microsoft.NET.Test.Sdk (MIT) and xUnit and its Visual Studio runner (Apache-2.0) are test dependencies. Host applications and Bonsai are installed separately.
+The installer includes `Nice3point.Revit.Extensions` 2025.2.6 / 2026.1.6 under [MIT](NOTICE.txt). Autodesk Revit API assemblies are compile-time references supplied at runtime by Revit. The Schematic UI uses the .NET 8 Windows Desktop (`System.Windows.Forms`) runtime shipped with Revit 2025 / 2026 (no additional runtime NuGet packages). The CADCraft helper uses separately installed `ezdxf` (MIT). `Microsoft.NET.Test.Sdk` (MIT) and `xUnit` and its Visual Studio runner (Apache-2.0) are test dependencies. Host applications and Bonsai are installed separately.
 
 ## ACI Color ID -> Lineweight (mm) -> CP 83 Layer -> System Mapping Table
 
@@ -79,12 +130,13 @@ Use this table to align **Revit Print**, **Revit Vector PDF**, and **AutoCAD CTB
    - Verify Arch/Struct links and Electrical/Plumbing/Fire categories display thin muted grey halftone.
    - Verify Supply Air, Return Air, Exhaust Air, Fresh Air, Smoke Control, CHWS/CHWR, Condensate, and ACMV Equipment display sharp colored linework.
    - Verify `DisplayStyle = HiddenLine` and Shadows, Depth Cueing, and Sketchy Lines are all OFF.
-2. **Verify Revit Line Weights Table**: In Revit, open `Manage > Additional Settings > Line Weights` and verify scale `1:100` matches ISO pen widths (`LW1=0.09`, `LW4=0.25`, `LW5=0.35`, `LW6=0.50`, `LW7=0.70 mm`).
-3. **Run Batch Export**: Select 2–3 sheets and click **`2. Export PDF + DWG Pack`**.
-4. **Check Vector PDF Sharpness & File Size**:
-   - Open an exported PDF in Adobe Acrobat / Bluebeam / Chrome and zoom to **800%–1600%**. Lines, duct edges, and tags must remain crisp vectors (no pixelation).
+2. **Generate Schematic & Place on Sheet**: Click **`MEP Schematic`** (or **`Electrical SLD`** / **`BMS Schematic`**), review the Pre-Check window, draw into a Drafting View, confirm post-draw count verification matches, add a manual note to test Extensible Storage regeneration, and place the Drafting View onto a Sheet.
+3. **Verify Revit Line Weights Table**: In Revit, open `Manage > Additional Settings > Line Weights` and verify scale `1:100` matches ISO pen widths (`LW1=0.09`, `LW4=0.25`, `LW5=0.35`, `LW6=0.50`, `LW7=0.70 mm`).
+4. **Run Batch Export**: Select 2–3 sheets (including the schematic sheet) and click **`2. Export PDF + DWG Pack`**.
+5. **Check Vector PDF Sharpness & File Size**:
+   - Open an exported PDF in Adobe Acrobat / Bluebeam / Chrome and zoom to **800%–1600%**. Lines, duct edges, schematic symbols, and tags must remain crisp vectors (no pixelation).
    - Check `Drawing_Register.csv` -> `PDF Size (KB)` column to confirm compact vector file size.
-5. **Check AutoCAD DWG Layers & CTB Parity**:
+6. **Check AutoCAD DWG Layers & CTB Parity**:
    - Open the exported `.dwg` in AutoCAD (or DWG TrueView).
    - Run `LAYER` and verify CP 83 layers (`M-ACON-DUCT-*`, `M-ACON-EQPT-*`, `M-ACON-SUDF-*`, `M-ACON-REDF-*`, `M-CWAT-*`, `M-MEVS-SMOK-*`, `M-MEVS-STRC-*`) use **Index Colors (ACI 1–255)** matching `CTB_Mapping_Guide.csv`.
    - Plot the DWG using a CTB configured with the pen widths & screening in `CTB_Mapping_Guide.csv` and overlay/compare side-by-side against the Revit Vector PDF and direct Revit Print.

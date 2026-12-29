@@ -16,6 +16,7 @@ public sealed class AcmvDocConfig
     public PdfExportConfig PdfExport { get; set; } = new();
     public DwgExportConfig DwgExport { get; set; } = new();
     public OutputConfig Output { get; set; } = new();
+    public SchematicConfig Schematic { get; set; } = SchematicConfig.CreateDefault();
 }
 
 public sealed class RgbColor
@@ -177,4 +178,87 @@ public sealed class OutputConfig
     public string DrawingRegisterFileName { get; set; } = "Drawing_Register.csv";
     public string CtbMappingFileName { get; set; } = "CTB_Mapping_Guide.csv";
     public string FileNamePattern { get; set; } = "{SheetNumber}_{SheetName}_{Revision}";
+}
+
+public sealed class SchematicConfig
+{
+    public bool GroupRepeatedTerminalsByDefault { get; set; } = true;
+    public double FlowBalanceTolerancePercent { get; set; } = 5.0;
+    public List<SchematicSymbolRule> SymbolMappings { get; set; } = new();
+
+    public static SchematicConfig CreateDefault() => new()
+    {
+        GroupRepeatedTerminalsByDefault = true,
+        FlowBalanceTolerancePercent = 5.0,
+        SymbolMappings =
+        [
+            new SchematicSymbolRule
+            {
+                Symbol = "Pump",
+                Categories = ["OST_MechanicalEquipment", "OST_PlumbingEquipment"],
+                PartTypes = ["Pump"],
+                Keywords = ["PUMP", "CHWP", "PCHWP", "SCHWP", "CWP", "BOOSTER"]
+            },
+            new SchematicSymbolRule
+            {
+                Symbol = "Fan",
+                Categories = ["OST_MechanicalEquipment"],
+                PartTypes = ["Fan"],
+                Keywords = ["FAN", "EAF", "SAF", "FAF", "SEF", "JET FAN", "EXHAUST FAN", "SUPPLY FAN"]
+            },
+            new SchematicSymbolRule
+            {
+                Symbol = "Equipment",
+                Categories = ["OST_MechanicalEquipment"],
+                PartTypes = ["Normal", "Equipment"],
+                Keywords = ["CHILLER", "AHU", "FCU", "PAU", "MAU", "BOILER", "COOLING TOWER", "HEAT EXCHANGER", "VRF", "VRV", "CU", "CONDENSER"]
+            },
+            new SchematicSymbolRule
+            {
+                Symbol = "Valve",
+                Categories = ["OST_PipeAccessory"],
+                PartTypes = ["Valve", "ValveBreaksInto", "ValveNormal", "PipeAccessory"],
+                Keywords = ["VALVE", "STRAINER", "PICV", "DRV", "NRV", "BFV", "BV", "GV", "CHECK VALVE", "PRV"]
+            },
+            new SchematicSymbolRule
+            {
+                Symbol = "Damper",
+                Categories = ["OST_DuctAccessory"],
+                PartTypes = ["Damper", "DuctAccessory"],
+                Keywords = ["DAMPER", "VCD", "FD", "MD", "MSD", "FSD", "ATTENUATOR"]
+            },
+            new SchematicSymbolRule
+            {
+                Symbol = "AirTerminal",
+                Categories = ["OST_DuctTerminal"],
+                PartTypes = ["AirTerminal"],
+                Keywords = ["DIFFUSER", "GRILLE", "LOUVRE", "LOUVER", "TERMINAL", "SAD", "RAG", "EAG", "FAD"]
+            },
+            new SchematicSymbolRule
+            {
+                Symbol = "Sprinkler",
+                Categories = ["OST_Sprinklers"],
+                PartTypes = ["Sprinkler"],
+                Keywords = ["SPRINKLER"]
+            },
+            new SchematicSymbolRule
+            {
+                Symbol = "PlumbingFixture",
+                Categories = ["OST_PlumbingFixtures", "OST_PlumbingEquipment"],
+                PartTypes = ["PlumbingFixture"],
+                Keywords = ["WC", "BASIN", "SINK", "URINAL", "FLOOR TRAP", "GULLY", "FIXTURE", "TAP", "SHOWER"]
+            }
+        ]
+    };
+}
+
+public sealed class SchematicSymbolRule
+{
+    /// <summary>
+    /// Supported values: Equipment, Pump, Fan, Valve, Damper, AirTerminal, Sprinkler, PlumbingFixture, GenericBox.
+    /// </summary>
+    public string Symbol { get; set; } = "GenericBox";
+    public List<string> Categories { get; set; } = new();
+    public List<string> PartTypes { get; set; } = new();
+    public List<string> Keywords { get; set; } = new();
 }

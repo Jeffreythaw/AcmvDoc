@@ -1,13 +1,15 @@
 ; AcmvDoc Revit 2025 / 2026 Per-User Windows Installer (NSIS 3.x)
+; Supports selectable components per Revit version ("Documentation & Export" and "Schematic"),
+; modify (add/remove) on re-run, upgrade from v0.1.0, silent CLI switches, and preserving %AppData%\AcmvDoc.
 ; Built cross-platform via makensis (macOS / Linux / Windows).
 
 Unicode True
 
 !ifndef APP_VERSION
-  !define APP_VERSION "0.1.0"
+  !define APP_VERSION "0.2.0"
 !endif
 !ifndef APP_NAME
-  !define APP_NAME "ACMV Documentation & Export"
+  !define APP_NAME "AcmvDoc"
 !endif
 !ifndef APP_PUBLISHER
   !define APP_PUBLISHER "AcmvDoc contributors"
@@ -17,6 +19,12 @@ Unicode True
 !endif
 !ifndef R26_DIR
   !define R26_DIR "../src/AcmvDoc.Revit/bin/Release R26/Revit2026"
+!endif
+!ifndef R25_SCHEM_DIR
+  !define R25_SCHEM_DIR "../src/AcmvDoc.Schematic/bin/Release R25/Revit2025"
+!endif
+!ifndef R26_SCHEM_DIR
+  !define R26_SCHEM_DIR "../src/AcmvDoc.Schematic/bin/Release R26/Revit2026"
 !endif
 !ifndef OUT_FILE
   !define OUT_FILE "../dist/AcmvDoc-Setup-${APP_VERSION}.exe"
@@ -71,6 +79,17 @@ ${UnStrStr}
 
 Var HasRevit2025
 Var HasRevit2026
+Var ExistingR25Doc
+Var ExistingR25Schem
+Var ExistingR26Doc
+Var ExistingR26Schem
+Var PrevDisplayVersion
+Var IsUpgradeFromV01
+Var IsModifyMode
+Var WantDoc
+Var WantSchem
+Var WantR25
+Var WantR26
 Var TabName
 Var TabNameDialog
 Var TabNameText
@@ -83,10 +102,10 @@ Var TabNameText
 !define MUI_COMPONENTSPAGE_SMALLDESC
 
 !define MUI_WELCOMEPAGE_TITLE "Welcome to ${APP_NAME} ${APP_VERSION} Setup"
-!define MUI_WELCOMEPAGE_TEXT "This wizard will install ${APP_NAME} (${APP_VERSION}) for Autodesk Revit 2025 and/or 2026 for the current Windows user (no Administrator rights required).$\r$\n$\r$\nPlease close Autodesk Revit before continuing."
+!define MUI_WELCOMEPAGE_TEXT "This wizard installs, modifies, or upgrades ${APP_NAME} (${APP_VERSION}) for Autodesk Revit 2025 and/or 2026 for the current Windows user (no Administrator rights required).$\r$\n$\r$\nChoose 'Documentation & Export', 'Schematic', or both for each Revit version. Both add-ins share the same ribbon tab when installed together.$\r$\n$\r$\nPlease close Autodesk Revit before continuing."
 !insertmacro MUI_PAGE_WELCOME
 
-!define MUI_COMPONENTSPAGE_TEXT_TOP "Select the Autodesk Revit version(s) to install the add-in for. Versions detected on this computer are pre-selected automatically."
+!define MUI_COMPONENTSPAGE_TEXT_TOP "Select the add-in component(s) to install per Revit version. Re-running Setup shows installed components so you can add or remove them. At least one component must remain selected."
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE ComponentsPageLeave
 !insertmacro MUI_PAGE_COMPONENTS
 
@@ -94,12 +113,12 @@ Page custom TabNamePageCreate TabNamePageLeave
 
 !insertmacro MUI_PAGE_INSTFILES
 
-!define MUI_FINISHPAGE_TITLE "Installation Complete"
-!define MUI_FINISHPAGE_TEXT "${APP_NAME} ${APP_VERSION} has been installed.$\r$\n$\r$\nStart Autodesk Revit and open the '$TabName' ribbon tab. If prompted by Revit Security, choose 'Always Load'.$\r$\n$\r$\nEditable settings and tab-name.txt are stored in:$\r$\n%AppData%\AcmvDoc\"
+!define MUI_FINISHPAGE_TITLE "Setup Complete"
+!define MUI_FINISHPAGE_TEXT "${APP_NAME} ${APP_VERSION} setup has completed.$\r$\n$\r$\nStart Autodesk Revit and open the '$TabName' ribbon tab. If prompted by Revit Security, choose 'Always Load'.$\r$\n$\r$\nEditable settings and tab-name.txt are preserved in:$\r$\n%AppData%\AcmvDoc\"
 !insertmacro MUI_PAGE_FINISH
 
 ; Uninstaller pages
-!define MUI_UNCONFIRMPAGE_TEXT_TOP "This will uninstall ${APP_NAME} ${APP_VERSION} and remove only the add-in files installed into your Autodesk Revit Addins folders.$\r$\n$\r$\nYour custom user settings (including tab-name.txt) in %AppData%\AcmvDoc\ will be preserved."
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "This will uninstall ${APP_NAME} ${APP_VERSION} and remove only the add-in files installed into your Autodesk Revit Addins folders.$\r$\n$\r$\nYour custom user settings (including acmv-doc-config.json and tab-name.txt) in %AppData%\AcmvDoc\ will be preserved."
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE un.ConfirmPageLeave
 !insertmacro MUI_UNPAGE_CONFIRM
 
@@ -115,8 +134,6 @@ Page custom TabNamePageCreate TabNamePageLeave
 ; Helper Macros & Functions
 ;--------------------------------
 
-; Checks whether Revit.exe is currently running using Windows tasklist.exe.
-; Loops with Retry/Cancel until closed or user cancels.
 !macro DEFINE_CHECK_REVIT_RUNNING UN STRSTR_MACRO
 Function ${UN}CheckRevitNotRunning
   Push $0
@@ -124,8 +141,8 @@ Function ${UN}CheckRevitNotRunning
   Push $2
   ${Do}
     nsExec::ExecToStack '"$SYSDIR\tasklist.exe" /FI "IMAGENAME eq Revit.exe" /FO CSV /NH'
-    Pop $0 ; exit code
-    Pop $1 ; stdout
+    Pop $0
+    Pop $1
     ${If} $0 != 0
       ${ExitDo}
     ${EndIf}
@@ -151,9 +168,6 @@ FunctionEnd
 !insertmacro DEFINE_CHECK_REVIT_RUNNING "" "StrStr"
 !insertmacro DEFINE_CHECK_REVIT_RUNNING "un." "UnStrStr"
 
-; Trims leading UTF-16 BOM (U+FEFF) and leading/trailing spaces, tabs, CR, LF.
-; Input (stack): string
-; Output (stack): trimmed string
 Function TrimTabName
   Exch $R0
   Push $R1
@@ -161,7 +175,6 @@ Function TrimTabName
 
   IntFmt $R2 "%c" 0xFEFF
 
-  ; Trim left
   ${Do}
     StrCpy $R1 $R0 1
     ${If} $R1 == " "
@@ -175,7 +188,6 @@ Function TrimTabName
     ${EndIf}
   ${Loop}
 
-  ; Trim right
   ${Do}
     StrCpy $R1 $R0 1 -1
     ${If} $R1 == " "
@@ -193,9 +205,6 @@ Function TrimTabName
   Exch $R0
 FunctionEnd
 
-; Checks whether a trimmed tab name is valid (1..30 chars, no interior CR/LF/TAB).
-; Input (stack): trimmed string
-; Output (stack): "1" if valid, "0" otherwise
 Function IsValidTabName
   Exch $R0
   Push $R1
@@ -237,8 +246,6 @@ done:
   Pop $R0
 FunctionEnd
 
-; Reads existing %AppData%\AcmvDoc\tab-name.txt (UTF-16LE BOM, UTF-8 BOM, or plain text).
-; Output (stack): valid trimmed tab name, or "" if missing/invalid.
 Function ReadExistingTabName
   Push $3
   Push $0
@@ -262,11 +269,9 @@ Function ReadExistingTabName
 
   ${If} $1 == 255
   ${AndIf} $2 == 254
-    ; UTF-16LE BOM (FF FE): file pointer is already at offset 2
     FileReadUTF16LE $0 $3
   ${ElseIf} $1 == 239
   ${AndIf} $2 == 187
-    ; Possible UTF-8 BOM (EF BB BF)
     FileReadByte $0 $1
     ${If} $1 != 191
       FileSeek $0 0 SET
@@ -297,22 +302,17 @@ done:
   Exch $3
 FunctionEnd
 
-; Detects if a given Revit year (e.g. "2025" or "2026") is present on the machine.
-; Input (stack): year string
-; Output (stack): "1" if detected, "0" otherwise
 Function DetectRevitVersion
-  Exch $R0 ; $R0 = year
+  Exch $R0
   Push $R1
   Push $R2
   StrCpy $R1 "0"
 
-  ; 1. Standard 64-bit Program Files install path
   ${If} ${FileExists} "$PROGRAMFILES64\Autodesk\Revit $R0\Revit.exe"
     StrCpy $R1 "1"
     Goto done
   ${EndIf}
 
-  ; 2. 64-bit Registry keys (HKLM and HKCU)
   SetRegView 64
 
   ClearErrors
@@ -353,14 +353,12 @@ Function DetectRevitVersion
 
   SetRegView lastused
 
-  ; 3. Existing per-user Addins folder
   SetShellVarContext current
   ${If} ${FileExists} "$APPDATA\Autodesk\Revit\Addins\$R0\*.*"
     StrCpy $R1 "1"
     Goto done
   ${EndIf}
 
-  ; 4. Existing all-users ProgramData Addins folder
   SetShellVarContext all
   ${If} ${FileExists} "$APPDATA\Autodesk\Revit\Addins\$R0\*.*"
     StrCpy $R1 "1"
@@ -375,11 +373,46 @@ done:
 FunctionEnd
 
 ;--------------------------------
+; File Removal Macros (used by Modify-Remove and Uninstall)
+;--------------------------------
+
+!macro REMOVE_DOC_COMPONENT YEAR
+  Delete "$APPDATA\Autodesk\Revit\Addins\${YEAR}\AcmvDoc.addin"
+  Delete "$APPDATA\Autodesk\Revit\Addins\${YEAR}\AcmvDoc\AcmvDoc.Revit.dll"
+  Delete "$APPDATA\Autodesk\Revit\Addins\${YEAR}\AcmvDoc\AcmvDoc.Revit.deps.json"
+!macroend
+
+!macro REMOVE_SCHEM_COMPONENT YEAR
+  Delete "$APPDATA\Autodesk\Revit\Addins\${YEAR}\AcmvDoc.Schematic.addin"
+  Delete "$APPDATA\Autodesk\Revit\Addins\${YEAR}\AcmvDoc\AcmvDoc.Schematic.dll"
+  Delete "$APPDATA\Autodesk\Revit\Addins\${YEAR}\AcmvDoc\AcmvDoc.Schematic.deps.json"
+!macroend
+
+!macro REMOVE_SHARED_FILES YEAR
+  Delete "$APPDATA\Autodesk\Revit\Addins\${YEAR}\AcmvDoc\AcmvDoc.Core.dll"
+  Delete "$APPDATA\Autodesk\Revit\Addins\${YEAR}\AcmvDoc\Nice3point.Revit.Extensions.dll"
+  Delete "$APPDATA\Autodesk\Revit\Addins\${YEAR}\AcmvDoc\Config\acmv-doc-config.json"
+  Delete "$APPDATA\Autodesk\Revit\Addins\${YEAR}\AcmvDoc\Config\CTB_Mapping_Guide.csv"
+  RMDir "$APPDATA\Autodesk\Revit\Addins\${YEAR}\AcmvDoc\Config"
+  RMDir "$APPDATA\Autodesk\Revit\Addins\${YEAR}\AcmvDoc"
+!macroend
+
+!macro INSTALL_SHARED_FILES YEAR SRC_DIR
+  SetOutPath "$APPDATA\Autodesk\Revit\Addins\${YEAR}\AcmvDoc"
+  File "${SRC_DIR}/AcmvDoc.Core.dll"
+  File "${SRC_DIR}/Nice3point.Revit.Extensions.dll"
+
+  SetOutPath "$APPDATA\Autodesk\Revit\Addins\${YEAR}\AcmvDoc\Config"
+  File "${SRC_DIR}/Config/acmv-doc-config.json"
+  File "${SRC_DIR}/Config/CTB_Mapping_Guide.csv"
+!macroend
+
+;--------------------------------
 ; Custom Page: Revit Ribbon Tab Name
 ;--------------------------------
 
 Function TabNamePageCreate
-  !insertmacro MUI_HEADER_TEXT "Revit Ribbon Tab Name" "Choose the ribbon tab name that will appear in Autodesk Revit."
+  !insertmacro MUI_HEADER_TEXT "Revit Ribbon Tab Name" "Choose the shared ribbon tab name that will appear in Autodesk Revit."
 
   nsDialogs::Create 1018
   Pop $TabNameDialog
@@ -387,7 +420,7 @@ Function TabNamePageCreate
     Abort
   ${EndIf}
 
-  ${NSD_CreateLabel} 0 0 100% 30u "Enter the tab name to display on the Autodesk Revit ribbon (1 to ${MAX_TAB_NAME_LEN} characters, Unicode supported).$\r$\nDefault is '${DEFAULT_TAB_NAME}'. You can change it later in %AppData%\AcmvDoc\tab-name.txt."
+  ${NSD_CreateLabel} 0 0 100% 30u "Enter the tab name to display on the Autodesk Revit ribbon (1 to ${MAX_TAB_NAME_LEN} characters, Unicode supported).$\r$\nDefault is '${DEFAULT_TAB_NAME}'. Both add-in components share this tab via %AppData%\AcmvDoc\tab-name.txt."
   Pop $0
 
   ${NSD_CreateLabel} 0 38u 100% 12u "Revit ribbon tab name:"
@@ -431,53 +464,126 @@ Function TabNamePageLeave
 FunctionEnd
 
 ;--------------------------------
-; Installer Sections
+; Installer Component Sections
 ;--------------------------------
 
-Section "Revit 2025 Add-in" SEC_R25
-  SetShellVarContext current
-  DetailPrint "Installing AcmvDoc for Autodesk Revit 2025..."
+SectionGroup /e "Revit 2025" SECGRP_R25
 
-  SetOutPath "$APPDATA\Autodesk\Revit\Addins\2025"
-  File "${R25_DIR}/AcmvDoc.addin"
+  Section "Documentation & Export" SEC_R25_DOC
+    SetShellVarContext current
+    DetailPrint "Installing Documentation & Export for Autodesk Revit 2025..."
 
-  SetOutPath "$APPDATA\Autodesk\Revit\Addins\2025\AcmvDoc"
-  File "${R25_DIR}/AcmvDoc.Revit.dll"
-  File "${R25_DIR}/AcmvDoc.Core.dll"
-  File "${R25_DIR}/Nice3point.Revit.Extensions.dll"
-  File "${R25_DIR}/AcmvDoc.Revit.deps.json"
+    SetOutPath "$APPDATA\Autodesk\Revit\Addins\2025"
+    File "${R25_DIR}/AcmvDoc.addin"
 
-  SetOutPath "$APPDATA\Autodesk\Revit\Addins\2025\AcmvDoc\Config"
-  File "${R25_DIR}/Config/acmv-doc-config.json"
-  File "${R25_DIR}/Config/CTB_Mapping_Guide.csv"
+    SetOutPath "$APPDATA\Autodesk\Revit\Addins\2025\AcmvDoc"
+    File "${R25_DIR}/AcmvDoc.Revit.dll"
+    File "${R25_DIR}/AcmvDoc.Revit.deps.json"
+  SectionEnd
 
-  WriteRegDWORD HKCU "${UNINST_REG_KEY}" "InstalledR25" 1
-SectionEnd
+  Section "Schematic" SEC_R25_SCHEM
+    SetShellVarContext current
+    DetailPrint "Installing Schematic (MEP / Electrical SLD / BMS) for Autodesk Revit 2025..."
 
-Section "Revit 2026 Add-in" SEC_R26
-  SetShellVarContext current
-  DetailPrint "Installing AcmvDoc for Autodesk Revit 2026..."
+    SetOutPath "$APPDATA\Autodesk\Revit\Addins\2025"
+    File "${R25_SCHEM_DIR}/AcmvDoc.Schematic.addin"
 
-  SetOutPath "$APPDATA\Autodesk\Revit\Addins\2026"
-  File "${R26_DIR}/AcmvDoc.addin"
+    SetOutPath "$APPDATA\Autodesk\Revit\Addins\2025\AcmvDoc"
+    File "${R25_SCHEM_DIR}/AcmvDoc.Schematic.dll"
+    File "${R25_SCHEM_DIR}/AcmvDoc.Schematic.deps.json"
+  SectionEnd
 
-  SetOutPath "$APPDATA\Autodesk\Revit\Addins\2026\AcmvDoc"
-  File "${R26_DIR}/AcmvDoc.Revit.dll"
-  File "${R26_DIR}/AcmvDoc.Core.dll"
-  File "${R26_DIR}/Nice3point.Revit.Extensions.dll"
-  File "${R26_DIR}/AcmvDoc.Revit.deps.json"
+SectionGroupEnd
 
-  SetOutPath "$APPDATA\Autodesk\Revit\Addins\2026\AcmvDoc\Config"
-  File "${R26_DIR}/Config/acmv-doc-config.json"
-  File "${R26_DIR}/Config/CTB_Mapping_Guide.csv"
+SectionGroup /e "Revit 2026" SECGRP_R26
 
-  WriteRegDWORD HKCU "${UNINST_REG_KEY}" "InstalledR26" 1
-SectionEnd
+  Section "Documentation & Export" SEC_R26_DOC
+    SetShellVarContext current
+    DetailPrint "Installing Documentation & Export for Autodesk Revit 2026..."
+
+    SetOutPath "$APPDATA\Autodesk\Revit\Addins\2026"
+    File "${R26_DIR}/AcmvDoc.addin"
+
+    SetOutPath "$APPDATA\Autodesk\Revit\Addins\2026\AcmvDoc"
+    File "${R26_DIR}/AcmvDoc.Revit.dll"
+    File "${R26_DIR}/AcmvDoc.Revit.deps.json"
+  SectionEnd
+
+  Section "Schematic" SEC_R26_SCHEM
+    SetShellVarContext current
+    DetailPrint "Installing Schematic (MEP / Electrical SLD / BMS) for Autodesk Revit 2026..."
+
+    SetOutPath "$APPDATA\Autodesk\Revit\Addins\2026"
+    File "${R26_SCHEM_DIR}/AcmvDoc.Schematic.addin"
+
+    SetOutPath "$APPDATA\Autodesk\Revit\Addins\2026\AcmvDoc"
+    File "${R26_SCHEM_DIR}/AcmvDoc.Schematic.dll"
+    File "${R26_SCHEM_DIR}/AcmvDoc.Schematic.deps.json"
+  SectionEnd
+
+SectionGroupEnd
 
 Section -Post
   SetShellVarContext current
 
+  ; --- Revit 2025 shared files & modify-remove reconciliation ---
+  ${If} ${SectionIsSelected} ${SEC_R25_DOC}
+  ${OrIf} ${SectionIsSelected} ${SEC_R25_SCHEM}
+    DetailPrint "Updating shared AcmvDoc dependencies for Autodesk Revit 2025..."
+    !insertmacro INSTALL_SHARED_FILES "2025" "${R25_DIR}"
+    WriteRegDWORD HKCU "${UNINST_REG_KEY}" "InstalledR25" 1
+  ${Else}
+    DetailPrint "Removing unselected Revit 2025 add-in files (if present)..."
+    !insertmacro REMOVE_DOC_COMPONENT "2025"
+    !insertmacro REMOVE_SCHEM_COMPONENT "2025"
+    !insertmacro REMOVE_SHARED_FILES "2025"
+    WriteRegDWORD HKCU "${UNINST_REG_KEY}" "InstalledR25" 0
+  ${EndIf}
+
+  ${If} ${SectionIsSelected} ${SEC_R25_DOC}
+    WriteRegDWORD HKCU "${UNINST_REG_KEY}" "InstalledR25Doc" 1
+  ${Else}
+    !insertmacro REMOVE_DOC_COMPONENT "2025"
+    WriteRegDWORD HKCU "${UNINST_REG_KEY}" "InstalledR25Doc" 0
+  ${EndIf}
+
+  ${If} ${SectionIsSelected} ${SEC_R25_SCHEM}
+    WriteRegDWORD HKCU "${UNINST_REG_KEY}" "InstalledR25Schematic" 1
+  ${Else}
+    !insertmacro REMOVE_SCHEM_COMPONENT "2025"
+    WriteRegDWORD HKCU "${UNINST_REG_KEY}" "InstalledR25Schematic" 0
+  ${EndIf}
+
+  ; --- Revit 2026 shared files & modify-remove reconciliation ---
+  ${If} ${SectionIsSelected} ${SEC_R26_DOC}
+  ${OrIf} ${SectionIsSelected} ${SEC_R26_SCHEM}
+    DetailPrint "Updating shared AcmvDoc dependencies for Autodesk Revit 2026..."
+    !insertmacro INSTALL_SHARED_FILES "2026" "${R26_DIR}"
+    WriteRegDWORD HKCU "${UNINST_REG_KEY}" "InstalledR26" 1
+  ${Else}
+    DetailPrint "Removing unselected Revit 2026 add-in files (if present)..."
+    !insertmacro REMOVE_DOC_COMPONENT "2026"
+    !insertmacro REMOVE_SCHEM_COMPONENT "2026"
+    !insertmacro REMOVE_SHARED_FILES "2026"
+    WriteRegDWORD HKCU "${UNINST_REG_KEY}" "InstalledR26" 0
+  ${EndIf}
+
+  ${If} ${SectionIsSelected} ${SEC_R26_DOC}
+    WriteRegDWORD HKCU "${UNINST_REG_KEY}" "InstalledR26Doc" 1
+  ${Else}
+    !insertmacro REMOVE_DOC_COMPONENT "2026"
+    WriteRegDWORD HKCU "${UNINST_REG_KEY}" "InstalledR26Doc" 0
+  ${EndIf}
+
+  ${If} ${SectionIsSelected} ${SEC_R26_SCHEM}
+    WriteRegDWORD HKCU "${UNINST_REG_KEY}" "InstalledR26Schematic" 1
+  ${Else}
+    !insertmacro REMOVE_SCHEM_COMPONENT "2026"
+    WriteRegDWORD HKCU "${UNINST_REG_KEY}" "InstalledR26Schematic" 0
+  ${EndIf}
+
   ; Save chosen Revit ribbon tab name as UTF-16LE with BOM in %AppData%\AcmvDoc\tab-name.txt
+  ; Never overwrite or remove user's acmv-doc-config.json or CTB_Mapping_Guide.csv in %AppData%\AcmvDoc\.
   CreateDirectory "${USER_CONFIG_DIR}"
   ClearErrors
   FileOpen $0 "${TAB_NAME_FILE}" w
@@ -493,14 +599,22 @@ Section -Post
   File "../NOTICE.txt"
   WriteUninstaller "${UNINST_EXE}"
 
-  ; Compute installed size in KB from selected sections (+ ~100 KB for uninstaller)
-  StrCpy $0 100
-  ${If} ${SectionIsSelected} ${SEC_R25}
-    SectionGetSize ${SEC_R25} $1
+  ; Compute installed size in KB (+ shared deps & uninstaller)
+  StrCpy $0 250
+  ${If} ${SectionIsSelected} ${SEC_R25_DOC}
+    SectionGetSize ${SEC_R25_DOC} $1
     IntOp $0 $0 + $1
   ${EndIf}
-  ${If} ${SectionIsSelected} ${SEC_R26}
-    SectionGetSize ${SEC_R26} $1
+  ${If} ${SectionIsSelected} ${SEC_R25_SCHEM}
+    SectionGetSize ${SEC_R25_SCHEM} $1
+    IntOp $0 $0 + $1
+  ${EndIf}
+  ${If} ${SectionIsSelected} ${SEC_R26_DOC}
+    SectionGetSize ${SEC_R26_DOC} $1
+    IntOp $0 $0 + $1
+  ${EndIf}
+  ${If} ${SectionIsSelected} ${SEC_R26_SCHEM}
+    SectionGetSize ${SEC_R26_SCHEM} $1
     IntOp $0 $0 + $1
   ${EndIf}
 
@@ -522,8 +636,12 @@ SectionEnd
 ;--------------------------------
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
-  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_R25} "Installs AcmvDoc.addin and assemblies for Autodesk Revit 2025 into %AppData%\Autodesk\Revit\Addins\2025\."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_R26} "Installs AcmvDoc.addin and assemblies for Autodesk Revit 2026 into %AppData%\Autodesk\Revit\Addins\2026\."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SECGRP_R25} "Add-in components for Autodesk Revit 2025 (%AppData%\Autodesk\Revit\Addins\2025\)."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_R25_DOC} "View Template setup, Vector PDF + CP 83 DWG batch export, Drawing Register, and Config Folder commands for Revit 2025."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_R25_SCHEM} "MEP Schematic, Electrical SLD, and BMS Schematic generator with pre-check and post-draw count verification for Revit 2025."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SECGRP_R26} "Add-in components for Autodesk Revit 2026 (%AppData%\Autodesk\Revit\Addins\2026\)."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_R26_DOC} "View Template setup, Vector PDF + CP 83 DWG batch export, Drawing Register, and Config Folder commands for Revit 2026."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_R26_SCHEM} "MEP Schematic, Electrical SLD, and BMS Schematic generator with pre-check and post-draw count verification for Revit 2026."
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
 ;--------------------------------
@@ -541,8 +659,9 @@ Function .onInit
     StrCpy $TabName "${DEFAULT_TAB_NAME}"
   ${EndIf}
 
-  ; 2. Check optional command-line /TABNAME=... override (useful for silent install /S)
+  ; 2. Read CLI parameters: /TABNAME=..., /COMPONENTS=doc,schematic|doc|schematic|all, /REVIT=2025,2026|2025|2026|all
   ${GetParameters} $R0
+
   ClearErrors
   ${GetOptions} $R0 "/TABNAME=" $R1
   ${IfNot} ${Errors}
@@ -555,12 +674,11 @@ Function .onInit
     ${If} $R2 == "1"
       StrCpy $TabName $R1
     ${ElseIfNot} ${Silent}
-      ; In interactive mode, show the passed value in the textbox so TabNamePageLeave explains why it is invalid
       StrCpy $TabName $R1
     ${EndIf}
   ${EndIf}
 
-  ; 3. Auto-detect installed Autodesk Revit 2025 / 2026
+  ; 3. Detect installed Revit 2025 / 2026
   Push "2025"
   Call DetectRevitVersion
   Pop $HasRevit2025
@@ -570,35 +688,234 @@ Function .onInit
   Pop $HasRevit2026
 
   ${If} $HasRevit2025 == "1"
-    SectionSetText ${SEC_R25} "Revit 2025 Add-in (Detected)"
+    SectionSetText ${SECGRP_R25} "Revit 2025 (Detected)"
   ${EndIf}
   ${If} $HasRevit2026 == "1"
-    SectionSetText ${SEC_R26} "Revit 2026 Add-in (Detected)"
+    SectionSetText ${SECGRP_R26} "Revit 2026 (Detected)"
   ${EndIf}
 
-  ${If} $HasRevit2025 == "1"
-  ${OrIf} $HasRevit2026 == "1"
-    ${If} $HasRevit2025 == "1"
-      !insertmacro SelectSection ${SEC_R25}
+  ; 4. Detect existing AcmvDoc installation (v0.1.0 upgrade or v0.2.0 modify)
+  StrCpy $ExistingR25Doc "0"
+  StrCpy $ExistingR25Schem "0"
+  StrCpy $ExistingR26Doc "0"
+  StrCpy $ExistingR26Schem "0"
+  StrCpy $IsUpgradeFromV01 "0"
+  StrCpy $IsModifyMode "0"
+
+  ClearErrors
+  ReadRegStr $PrevDisplayVersion HKCU "${UNINST_REG_KEY}" "DisplayVersion"
+  ${If} ${Errors}
+    StrCpy $PrevDisplayVersion ""
+  ${EndIf}
+
+  ${If} ${FileExists} "$APPDATA\Autodesk\Revit\Addins\2025\AcmvDoc.addin"
+    StrCpy $ExistingR25Doc "1"
+  ${EndIf}
+  ${If} ${FileExists} "$APPDATA\Autodesk\Revit\Addins\2025\AcmvDoc.Schematic.addin"
+    StrCpy $ExistingR25Schem "1"
+  ${EndIf}
+  ${If} ${FileExists} "$APPDATA\Autodesk\Revit\Addins\2026\AcmvDoc.addin"
+    StrCpy $ExistingR26Doc "1"
+  ${EndIf}
+  ${If} ${FileExists} "$APPDATA\Autodesk\Revit\Addins\2026\AcmvDoc.Schematic.addin"
+    StrCpy $ExistingR26Schem "1"
+  ${EndIf}
+
+  ; Check if upgrading from v0.1.0
+  ${If} $PrevDisplayVersion == "0.1.0"
+    StrCpy $IsUpgradeFromV01 "1"
+  ${ElseIf} $ExistingR25Doc == "1"
+  ${OrIf} $ExistingR25Schem == "1"
+  ${OrIf} $ExistingR26Doc == "1"
+  ${OrIf} $ExistingR26Schem == "1"
+    StrCpy $IsModifyMode "1"
+  ${EndIf}
+
+  ; Mark currently installed components clearly in the Components tree
+  ${If} $ExistingR25Doc == "1"
+    ${If} $IsUpgradeFromV01 == "1"
+      SectionSetText ${SEC_R25_DOC} "Documentation & Export (Installed v0.1.0 - Upgrade)"
     ${Else}
-      !insertmacro UnselectSection ${SEC_R25}
+      SectionSetText ${SEC_R25_DOC} "Documentation & Export (Installed)"
     ${EndIf}
-    ${If} $HasRevit2026 == "1"
-      !insertmacro SelectSection ${SEC_R26}
+  ${EndIf}
+  ${If} $ExistingR25Schem == "1"
+    SectionSetText ${SEC_R25_SCHEM} "Schematic (Installed)"
+  ${EndIf}
+  ${If} $ExistingR26Doc == "1"
+    ${If} $IsUpgradeFromV01 == "1"
+      SectionSetText ${SEC_R26_DOC} "Documentation & Export (Installed v0.1.0 - Upgrade)"
     ${Else}
-      !insertmacro UnselectSection ${SEC_R26}
+      SectionSetText ${SEC_R26_DOC} "Documentation & Export (Installed)"
+    ${EndIf}
+  ${EndIf}
+  ${If} $ExistingR26Schem == "1"
+    SectionSetText ${SEC_R26_SCHEM} "Schematic (Installed)"
+  ${EndIf}
+
+  ; 5. Determine initial component selection (Modify -> preserve current selection; Upgrade/Fresh -> default both for detected versions)
+  ${If} $IsModifyMode == "1"
+    ${If} $ExistingR25Doc == "1"
+      !insertmacro SelectSection ${SEC_R25_DOC}
+    ${Else}
+      !insertmacro UnselectSection ${SEC_R25_DOC}
+    ${EndIf}
+    ${If} $ExistingR25Schem == "1"
+      !insertmacro SelectSection ${SEC_R25_SCHEM}
+    ${Else}
+      !insertmacro UnselectSection ${SEC_R25_SCHEM}
+    ${EndIf}
+    ${If} $ExistingR26Doc == "1"
+      !insertmacro SelectSection ${SEC_R26_DOC}
+    ${Else}
+      !insertmacro UnselectSection ${SEC_R26_DOC}
+    ${EndIf}
+    ${If} $ExistingR26Schem == "1"
+      !insertmacro SelectSection ${SEC_R26_SCHEM}
+    ${Else}
+      !insertmacro UnselectSection ${SEC_R26_SCHEM}
     ${EndIf}
   ${Else}
-    ; Neither version found in standard paths: select both so user can pick or run silent install
-    !insertmacro SelectSection ${SEC_R25}
-    !insertmacro SelectSection ${SEC_R26}
+    ; Fresh install or upgrade from v0.1.0: default both components for detected/previously-installed Revit version(s)
+    StrCpy $WantR25 "0"
+    StrCpy $WantR26 "0"
+    ${If} $HasRevit2025 == "1"
+    ${OrIf} $ExistingR25Doc == "1"
+      StrCpy $WantR25 "1"
+    ${EndIf}
+    ${If} $HasRevit2026 == "1"
+    ${OrIf} $ExistingR26Doc == "1"
+      StrCpy $WantR26 "1"
+    ${EndIf}
+    ${If} $WantR25 == "0"
+    ${AndIf} $WantR26 == "0"
+      StrCpy $WantR25 "1"
+      StrCpy $WantR26 "1"
+    ${EndIf}
+
+    ${If} $WantR25 == "1"
+      !insertmacro SelectSection ${SEC_R25_DOC}
+      !insertmacro SelectSection ${SEC_R25_SCHEM}
+    ${Else}
+      !insertmacro UnselectSection ${SEC_R25_DOC}
+      !insertmacro UnselectSection ${SEC_R25_SCHEM}
+    ${EndIf}
+
+    ${If} $WantR26 == "1"
+      !insertmacro SelectSection ${SEC_R26_DOC}
+      !insertmacro SelectSection ${SEC_R26_SCHEM}
+    ${Else}
+      !insertmacro UnselectSection ${SEC_R26_DOC}
+      !insertmacro UnselectSection ${SEC_R26_SCHEM}
+    ${EndIf}
+  ${EndIf}
+
+  ; 6. Apply optional silent/CLI /REVIT= and /COMPONENTS= overrides
+  ClearErrors
+  ${GetOptions} $R0 "/REVIT=" $R1
+  ${IfNot} ${Errors}
+    StrCpy $WantR25 "0"
+    StrCpy $WantR26 "0"
+    ${StrStr} $R2 $R1 "all"
+    ${If} $R2 != ""
+      StrCpy $WantR25 "1"
+      StrCpy $WantR26 "1"
+    ${Else}
+      ${StrStr} $R2 $R1 "2025"
+      ${If} $R2 != ""
+        StrCpy $WantR25 "1"
+      ${EndIf}
+      ${StrStr} $R2 $R1 "2026"
+      ${If} $R2 != ""
+        StrCpy $WantR26 "1"
+      ${EndIf}
+    ${EndIf}
+
+    ${If} $WantR25 == "0"
+      !insertmacro UnselectSection ${SEC_R25_DOC}
+      !insertmacro UnselectSection ${SEC_R25_SCHEM}
+    ${Else}
+      !insertmacro SelectSection ${SEC_R25_DOC}
+      !insertmacro SelectSection ${SEC_R25_SCHEM}
+    ${EndIf}
+
+    ${If} $WantR26 == "0"
+      !insertmacro UnselectSection ${SEC_R26_DOC}
+      !insertmacro UnselectSection ${SEC_R26_SCHEM}
+    ${Else}
+      !insertmacro SelectSection ${SEC_R26_DOC}
+      !insertmacro SelectSection ${SEC_R26_SCHEM}
+    ${EndIf}
+  ${EndIf}
+
+  ClearErrors
+  ${GetOptions} $R0 "/COMPONENTS=" $R1
+  ${IfNot} ${Errors}
+    StrCpy $WantDoc "0"
+    StrCpy $WantSchem "0"
+    ${StrStr} $R2 $R1 "all"
+    ${If} $R2 != ""
+      StrCpy $WantDoc "1"
+      StrCpy $WantSchem "1"
+    ${Else}
+      ${StrStr} $R2 $R1 "doc"
+      ${If} $R2 != ""
+        StrCpy $WantDoc "1"
+      ${EndIf}
+      ${StrStr} $R2 $R1 "schematic"
+      ${If} $R2 != ""
+        StrCpy $WantSchem "1"
+      ${EndIf}
+    ${EndIf}
+
+    ; Apply component mask to whichever Revit versions are active
+    ${If} ${SectionIsSelected} ${SEC_R25_DOC}
+    ${OrIf} ${SectionIsSelected} ${SEC_R25_SCHEM}
+      ${If} $WantDoc == "1"
+        !insertmacro SelectSection ${SEC_R25_DOC}
+      ${Else}
+        !insertmacro UnselectSection ${SEC_R25_DOC}
+      ${EndIf}
+      ${If} $WantSchem == "1"
+        !insertmacro SelectSection ${SEC_R25_SCHEM}
+      ${Else}
+        !insertmacro UnselectSection ${SEC_R25_SCHEM}
+      ${EndIf}
+    ${EndIf}
+
+    ${If} ${SectionIsSelected} ${SEC_R26_DOC}
+    ${OrIf} ${SectionIsSelected} ${SEC_R26_SCHEM}
+      ${If} $WantDoc == "1"
+        !insertmacro SelectSection ${SEC_R26_DOC}
+      ${Else}
+        !insertmacro UnselectSection ${SEC_R26_DOC}
+      ${EndIf}
+      ${If} $WantSchem == "1"
+        !insertmacro SelectSection ${SEC_R26_SCHEM}
+      ${Else}
+        !insertmacro UnselectSection ${SEC_R26_SCHEM}
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+
+  ; Guard silent mode against invalid CLI arguments that leave 0 components selected
+  ${If} ${Silent}
+    ${IfNot} ${SectionIsSelected} ${SEC_R25_DOC}
+    ${AndIfNot} ${SectionIsSelected} ${SEC_R25_SCHEM}
+    ${AndIfNot} ${SectionIsSelected} ${SEC_R26_DOC}
+    ${AndIfNot} ${SectionIsSelected} ${SEC_R26_SCHEM}
+      SetErrorLevel 2
+      Abort
+    ${EndIf}
   ${EndIf}
 FunctionEnd
 
 Function ComponentsPageLeave
-  ${IfNot} ${SectionIsSelected} ${SEC_R25}
-  ${AndIfNot} ${SectionIsSelected} ${SEC_R26}
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Please select at least one Autodesk Revit version (Revit 2025 or Revit 2026) to install."
+  ${IfNot} ${SectionIsSelected} ${SEC_R25_DOC}
+  ${AndIfNot} ${SectionIsSelected} ${SEC_R25_SCHEM}
+  ${AndIfNot} ${SectionIsSelected} ${SEC_R26_DOC}
+  ${AndIfNot} ${SectionIsSelected} ${SEC_R26_SCHEM}
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Please select at least one component ('Documentation & Export' or 'Schematic') for Revit 2025 or Revit 2026."
     Abort
   ${EndIf}
   Call CheckRevitNotRunning
@@ -617,44 +934,24 @@ Function un.ConfirmPageLeave
   Call un.CheckRevitNotRunning
 FunctionEnd
 
-!macro REMOVE_INSTALLED_ADDIN YEAR
-  DetailPrint "Removing AcmvDoc files for Autodesk Revit ${YEAR}..."
-  Delete "$APPDATA\Autodesk\Revit\Addins\${YEAR}\AcmvDoc.addin"
-  Delete "$APPDATA\Autodesk\Revit\Addins\${YEAR}\AcmvDoc\AcmvDoc.Revit.dll"
-  Delete "$APPDATA\Autodesk\Revit\Addins\${YEAR}\AcmvDoc\AcmvDoc.Core.dll"
-  Delete "$APPDATA\Autodesk\Revit\Addins\${YEAR}\AcmvDoc\Nice3point.Revit.Extensions.dll"
-  Delete "$APPDATA\Autodesk\Revit\Addins\${YEAR}\AcmvDoc\AcmvDoc.Revit.deps.json"
-  Delete "$APPDATA\Autodesk\Revit\Addins\${YEAR}\AcmvDoc\Config\acmv-doc-config.json"
-  Delete "$APPDATA\Autodesk\Revit\Addins\${YEAR}\AcmvDoc\Config\CTB_Mapping_Guide.csv"
-  ; Non-recursive RMDir removes directories only if completely empty
-  RMDir "$APPDATA\Autodesk\Revit\Addins\${YEAR}\AcmvDoc\Config"
-  RMDir "$APPDATA\Autodesk\Revit\Addins\${YEAR}\AcmvDoc"
-!macroend
-
 Section "Uninstall"
   SetShellVarContext current
 
-  ; Remove only files installed by this installer for Revit 2025
-  ClearErrors
-  ReadRegDWORD $0 HKCU "${UNINST_REG_KEY}" "InstalledR25"
-  ${IfNot} ${Errors}
-  ${AndIf} $0 == 1
-    !insertmacro REMOVE_INSTALLED_ADDIN "2025"
-  ${EndIf}
+  ; Remove Revit 2025 installed add-in files (if installed under v0.1.0 or v0.2.0)
+  DetailPrint "Removing AcmvDoc files for Autodesk Revit 2025 (if present)..."
+  !insertmacro REMOVE_DOC_COMPONENT "2025"
+  !insertmacro REMOVE_SCHEM_COMPONENT "2025"
+  !insertmacro REMOVE_SHARED_FILES "2025"
 
-  ; Remove only files installed by this installer for Revit 2026
-  ClearErrors
-  ReadRegDWORD $0 HKCU "${UNINST_REG_KEY}" "InstalledR26"
-  ${IfNot} ${Errors}
-  ${AndIf} $0 == 1
-    !insertmacro REMOVE_INSTALLED_ADDIN "2026"
-  ${EndIf}
+  ; Remove Revit 2026 installed add-in files (if installed under v0.1.0 or v0.2.0)
+  DetailPrint "Removing AcmvDoc files for Autodesk Revit 2026 (if present)..."
+  !insertmacro REMOVE_DOC_COMPONENT "2026"
+  !insertmacro REMOVE_SCHEM_COMPONENT "2026"
+  !insertmacro REMOVE_SHARED_FILES "2026"
 
-  ; Never touch %AppData%\AcmvDoc\ (Roaming AppData user config & tab-name.txt are preserved;
-  ; uninstaller lives separately under %LocalAppData%\AcmvDoc\)
+  ; Never touch %AppData%\AcmvDoc\ (user config, custom symbols & tab-name.txt are preserved)
   DetailPrint "Preserving user configuration and tab-name.txt in ${USER_CONFIG_DIR}\"
 
-  ; Remove uninstaller and empty LocalAppData metadata folder
   Delete "${UNINST_DIR}\LICENSE"
   Delete "${UNINST_DIR}\NOTICE.txt"
   Delete "${UNINST_EXE}"
