@@ -96,9 +96,7 @@ public static class ModelCheckExtractor
         var activeViewWorldBoundsMm = scope == ModelCheckScopeKind.ActiveView
             ? TryGetActiveViewWorldBoundsMm(activeView)
             : null;
-        var activeViewLevelName = scope == ModelCheckScopeKind.ActiveView && activeView?.GenLevel is not null
-            ? activeView.GenLevel.Name
-            : null;
+        var bands = LevelScope.Bands(hostLevels, levelFilter);
 
         var models = new List<ModelSource>();
         var linkUniqueIdByInstanceId = new Dictionary<long, string>();
@@ -164,7 +162,7 @@ public static class ModelCheckExtractor
                 : null;
 
             ExtractModelElements(
-                model, hostView, acmvCats, scope, activeViewWorldBoundsMm, activeViewLevelName,
+                model, hostView, acmvCats, scope, activeViewWorldBoundsMm, bands,
                 config, elements, preNotChecked, ref skippedDemolished, ref skippedNonPrimary);
         }
 
@@ -208,7 +206,7 @@ public static class ModelCheckExtractor
         BuiltInCategory[] acmvCats,
         ModelCheckScopeKind scope,
         BoundingBoxMm? activeViewBoundsMm,
-        string? activeViewLevelName,
+        (double Bottom, double Top)[] bands,
         ModelCheckConfig config,
         List<ModelCheckElementSnapshot> outList,
         List<ModelCheckNotCheckedItem> notChecked,
@@ -259,11 +257,13 @@ public static class ModelCheckExtractor
                 if (isGeneric && !ModelCheckElementSnapshotBuilder.IsGenericModelUsedAsAcmv(model.Document, elem))
                     continue;
 
-                if (scope == ModelCheckScopeKind.Levels && !MatchesLevel(model.Document, elem, model.LevelNames))
+                if (scope == ModelCheckScopeKind.Levels && !MatchesLevel(model.Document, elem, model.LevelNames)
+                    && !LevelScope.Intersects(bands, ModelCheckElementSnapshotBuilder.ComputeWorldBoundsMm(elem, model.Transform)))
                     continue;
 
                 if (scope == ModelCheckScopeKind.ActiveView && hostView is null
-                    && !MatchesLinkActiveViewScope(model.Document, elem, model.Transform, activeViewBoundsMm, activeViewLevelName))
+                    && activeViewBoundsMm is not null
+                    && ModelCheckElementSnapshotBuilder.ComputeWorldBoundsMm(elem, model.Transform) is { } box && !box.Intersects(activeViewBoundsMm))
                 {
                     continue;
                 }
@@ -302,37 +302,8 @@ public static class ModelCheckExtractor
 
     private static bool MatchesLevel(Document doc, Element elem, HashSet<string> levelFilter)
     {
-        if (levelFilter.Count == 0)
-            return true;
-
         var (_, name, _) = ModelCheckElementSnapshotBuilder.ResolveLevel(doc, elem, Transform.Identity);
         return name == "Unassigned" || levelFilter.Contains(name);
-    }
-
-    private static bool MatchesLinkActiveViewScope(
-        Document linkDoc,
-        Element elem,
-        Transform linkTransform,
-        BoundingBoxMm? viewBoundsMm,
-        string? viewLevelName)
-    {
-        if (viewBoundsMm is not null)
-        {
-            var box = ModelCheckElementSnapshotBuilder.ComputeWorldBoundsMm(elem, linkTransform);
-            if (box is not null && !box.Intersects(viewBoundsMm))
-                return false;
-        }
-        else if (!string.IsNullOrWhiteSpace(viewLevelName))
-        {
-            var (_, lvl, _) = ModelCheckElementSnapshotBuilder.ResolveLevel(linkDoc, elem, linkTransform);
-            if (!string.Equals(lvl, viewLevelName, StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(lvl, "Unassigned", StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     private static BoundingBoxMm? TryGetActiveViewWorldBoundsMm(RevitView? activeView)
@@ -356,7 +327,7 @@ public static class ModelCheckExtractor
         }
         catch (Exception)
         {
-            // View does not expose a usable 3D section/crop box; caller falls back to level name.
+            // View does not expose a usable 3D section/crop box; include all selected linked elements.
         }
 
         return null;

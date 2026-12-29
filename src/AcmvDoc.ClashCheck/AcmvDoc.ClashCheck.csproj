@@ -72,6 +72,7 @@
   <ItemGroup>
     <Compile Include="../Shared/UpdateRibbon.cs" Link="Shared/UpdateRibbon.cs" />
     <Compile Include="../Shared/SafeCommand.cs" Link="Shared/SafeCommand.cs" />
+    <Compile Include="../Shared/CommandLog.cs" Link="Shared/CommandLog.cs" />
     <Compile Include="../Shared/ScaledDialog.cs" Link="Shared/ScaledDialog.cs" />
     <Compile Include="../Shared/Ui.cs" Link="Shared/Ui.cs" />
   </ItemGroup>

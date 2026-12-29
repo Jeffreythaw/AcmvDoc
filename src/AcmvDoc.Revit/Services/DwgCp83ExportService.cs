@@ -26,8 +26,19 @@ public sealed class DwgCp83ExportService
         AcmvDocConfig config)
     {
         Directory.CreateDirectory(dwgFolder);
-        var dwgOptions = EnsureAndBuildDwgExportOptions(document, config);
         var results = new Dictionary<ElementId, SheetDwgResult>();
+        DWGExportOptions dwgOptions;
+        try
+        {
+            dwgOptions = EnsureAndBuildDwgExportOptions(document, config);
+        }
+        catch (Autodesk.Revit.Exceptions.ApplicationException ex)
+        {
+            // The PDFs are already on disk: report the DWGs as failed instead of stopping before the register is written.
+            return sheets.ToDictionary(
+                s => s.Id,
+                s => new SheetDwgResult(s.Id, s.SheetNumber, string.Empty, false, $"The DWG export setup could not be made: {ex.Message}"));
+        }
 
         foreach (var sheet in sheets)
         {

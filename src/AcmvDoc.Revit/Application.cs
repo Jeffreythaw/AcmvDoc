@@ -43,7 +43,7 @@ public sealed class Application : IExternalApplication
                 className: typeof(SetupAndApplyViewTemplateCommand).FullName)
             {
                 ToolTip = "Create/update ACMV_Documentation View Template, ACMV filters, halftone Arch/Struct/MEP links, and apply to selected views/sheets.",
-                LongDescription = "Reads acmv-doc-config.json to configure HiddenLine vector-safe View Template settings, ParameterFilterElement color/lineweight overrides for ACMV services, and halftone overrides for Revit links and non-ACMV MEP services."
+                LongDescription = "Reads acmv-doc-config.json to configure HiddenLine vector-safe View Template settings, view filter color and line weight overrides for ACMV services, and halftone overrides for Revit links and non-ACMV MEP services."
             };
 
             var btnExport = new PushButtonData(
@@ -53,7 +53,7 @@ public sealed class Application : IExternalApplication
                 className: typeof(BatchExportPdfDwgCommand).FullName)
             {
                 ToolTip = "Batch export Vector PDF (individual + combined) and CP 83 + CTB-ready 2D DWG sheets with automatic Drawing_Register.csv.",
-                LongDescription = "Exports selected sheets (or active sheet / all printable sheets) using PDFExportOptions (AlwaysUseRaster=false) and DWGExportOptions (IndexColors ACI 1-255, CP 83 layers, ACADVersion R2018), then writes Drawing_Register.csv and CTB_Mapping_Guide.csv."
+                LongDescription = "Exports selected sheets (or active sheet / all printable sheets) using the configured PDF and DWG settings, then writes Drawing_Register.csv and CTB_Mapping_Guide.csv."
             };
 
             var btnConfig = new PushButtonData(

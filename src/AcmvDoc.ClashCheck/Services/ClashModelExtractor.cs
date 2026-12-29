@@ -23,7 +23,9 @@ public sealed record ClashExtractionContext(
     IReadOnlyList<LinkModelSnapshot> SelectedLinks,
     IReadOnlyList<ClashElementSnapshot> SideAElements,
     IReadOnlyList<ClashElementSnapshot> SideBElements,
-    IReadOnlyDictionary<string, IReadOnlyList<Solid>> SolidsByElementKey);
+    IReadOnlyDictionary<string, IReadOnlyList<Solid>> SolidsByElementKey,
+    int SkippedDemolished,
+    int SkippedNonPrimary);
 
 /// <summary>
 /// Extracts host and linked model metadata (grids, levels, worksets, link filenames/dates)
@@ -93,9 +95,7 @@ public static class ClashModelExtractor
         var activeViewLinkBoundsMm = scope == ClashScopeKind.ActiveView
             ? TryGetActiveViewWorldBoundsMm(activeView)
             : null;
-        var activeViewLevelName = scope == ClashScopeKind.ActiveView && activeView?.GenLevel is not null
-            ? activeView.GenLevel.Name
-            : null;
+        var bands = LevelScope.Bands(hostLevels, levelFilter);
 
         var sideA = new List<ClashElementSnapshot>();
         var sideB = new List<ClashElementSnapshot>();
@@ -162,25 +162,43 @@ public static class ClashModelExtractor
 
         // Side A follows the chosen scope. Side B is taken by position around Side A instead: a beam that
         // belongs to the level above, or is hidden in the active view, can still clash and must not be missed.
+        var demolished = new HashSet<(string, long)>();
+        var nonPrimary = new HashSet<(string, long)>();
+
+        bool InCurrentDesign(ModelSource model, Element elem)
+        {
+            if (elem.DemolishedPhaseId != ElementId.InvalidElementId)
+                demolished.Add((model.ModelKey, elem.Id.Value));
+            else if (elem.DesignOption is { IsPrimary: false })
+                nonPrimary.Add((model.ModelKey, elem.Id.Value));
+            else
+                return true;
+            return false;
+        }
+
         var snapshotCache = new Dictionary<string, ClashElementSnapshot>(StringComparer.Ordinal);
         foreach (var model in models)
         {
             var hostView = scope == ClashScopeKind.ActiveView && ReferenceEquals(model.Document, hostDoc) ? activeView : null;
             foreach (var elem in CollectByCategories(model.Document, hostView, sideABic))
             {
-                if (scope == ClashScopeKind.Levels && !MatchesLevel(model.Document, elem, model.LevelNames))
+                if (scope == ClashScopeKind.Levels && !MatchesLevel(model.Document, elem, model.LevelNames)
+                    && !LevelScope.Intersects(bands, ComputeElementBoundingBoxMm(elem, model.Transform)))
                     continue;
                 if (scope == ClashScopeKind.ActiveView && hostView is null
-                    && !MatchesLinkActiveViewScope(model.Document, elem, model.Transform, activeViewLinkBoundsMm, activeViewLevelName))
+                    && activeViewLinkBoundsMm is not null
+                    && ComputeElementBoundingBoxMm(elem, model.Transform) is { } box && !box.Intersects(activeViewLinkBoundsMm))
                     continue;
 
+                if (!InCurrentDesign(model, elem))
+                    continue;
                 sideA.Add(GetSnapshot(model, elem, solidsMap, snapshotCache));
             }
         }
 
         var sideBRegionMm = scope == ClashScopeKind.WholeModel ? null : UnionBounds(sideA)?.Expand(searchMarginMm);
         foreach (var model in models)
-            ExtractSideB(model, sideBBic, sideBRegionMm, sideB, solidsMap, snapshotCache);
+            ExtractSideB(model, sideBBic, sideBRegionMm, sideB, solidsMap, snapshotCache, InCurrentDesign);
 
         return new ClashExtractionContext(
             HostGrids: hostGrids,
@@ -189,7 +207,9 @@ public static class ClashModelExtractor
             SelectedLinks: linkSnapshots,
             SideAElements: sideA,
             SideBElements: sideB,
-            SolidsByElementKey: solidsMap);
+            SolidsByElementKey: solidsMap,
+            SkippedDemolished: demolished.Count,
+            SkippedNonPrimary: nonPrimary.Count);
     }
 
     private sealed record ModelSource(
@@ -205,11 +225,12 @@ public static class ClashModelExtractor
         BoundingBoxMm? regionMm,
         List<ClashElementSnapshot> sideBOut,
         Dictionary<string, IReadOnlyList<Solid>> solidsMap,
-        Dictionary<string, ClashElementSnapshot> snapshotCache)
+        Dictionary<string, ClashElementSnapshot> snapshotCache,
+        Func<ModelSource, Element, bool> inCurrentDesign)
     {
         foreach (var elem in CollectByCategories(model.Document, null, categories))
         {
-            if (IsInRegion(elem, model.Transform, regionMm))
+            if (IsInRegion(elem, model.Transform, regionMm) && inCurrentDesign(model, elem))
                 sideBOut.Add(GetSnapshot(model, elem, solidsMap, snapshotCache));
         }
 
@@ -217,7 +238,7 @@ public static class ClashModelExtractor
         foreach (var imp in model.Document.CollectElements().OfClass<ImportInstance>().ToElements().OfType<ImportInstance>())
         {
             // 2D imports in a single view hold no model geometry
-            if (imp.ViewSpecific || !IsInRegion(imp, model.Transform, regionMm))
+            if (imp.ViewSpecific || !IsInRegion(imp, model.Transform, regionMm) || !inCurrentDesign(model, imp))
                 continue;
 
             sideBOut.Add(new ClashElementSnapshot(
@@ -268,10 +289,6 @@ public static class ClashModelExtractor
             .Select(e => e.BoundingBoxMm)
             .Aggregate((BoundingBoxMm?)null, (sum, box) => box is null ? sum : sum is null ? box : sum.Union(box));
 
-    private static bool IsInCurrentDesign(Element elem) =>
-        (elem.DesignOption is null || elem.DesignOption.IsPrimary)
-        && elem.DemolishedPhaseId == ElementId.InvalidElementId;
-
     private static IReadOnlyList<string> ListNestedLinkNames(Document linkDoc) =>
         linkDoc.CollectElements()
             .OfClass<RevitLinkInstance>()
@@ -308,9 +325,7 @@ public static class ClashModelExtractor
         return collector
             .OfCategories(categories)
             .Instances()
-            .ToElements()
-            .Where(IsInCurrentDesign)
-            .ToList();
+            .ToElements();
     }
 
     private static ClashElementSnapshot BuildSnapshot(
@@ -350,7 +365,7 @@ public static class ClashModelExtractor
         bool hasModeledInsulation = false;
         double modeledInsulationMm = 0.0;
 
-        if (!isInsulationElem && (isDuctCat || isPipeCat))
+        if (solids.Count > 0 && !isInsulationElem && (isDuctCat || isPipeCat))
         {
             try
             {
@@ -444,20 +459,17 @@ public static class ClashModelExtractor
             ComputeReferences = false
         };
 
-        GeometryElement? geom;
         try
         {
-            geom = elem.get_Geometry(opts);
+            var geom = elem.get_Geometry(opts);
+            if (geom is not null)
+                CollectSolidsRecursive(geom, linkTransform, list);
         }
         catch (Exception)
         {
-            return list;
+            // A partial solid set could hide a clash. ScreenSide reports this as Not Checked.
+            list.Clear();
         }
-
-        if (geom is null)
-            return list;
-
-        CollectSolidsRecursive(geom, linkTransform, list);
         return list;
     }
 
@@ -467,18 +479,7 @@ public static class ClashModelExtractor
         {
             if (obj is Solid solid && solid.Volume > 1e-9 && solid.Faces.Size > 0)
             {
-                try
-                {
-                    var worldSolid = transform.IsIdentity
-                        ? solid
-                        : SolidUtils.CreateTransformed(solid, transform);
-                    if (worldSolid is not null && worldSolid.Volume > 1e-9)
-                        solidsOut.Add(worldSolid);
-                }
-                catch (Exception)
-                {
-                    // Skip non-transformable solid
-                }
+                solidsOut.Add(transform.IsIdentity ? solid : SolidUtils.CreateTransformed(solid, transform));
             }
             else if (obj is GeometryInstance inst)
             {
@@ -591,9 +592,6 @@ public static class ClashModelExtractor
 
     private static bool MatchesLevel(Document doc, Element elem, HashSet<string> levelFilter)
     {
-        if (levelFilter.Count == 0)
-            return true;
-
         var lvl = ResolveLevelName(doc, elem);
         // Keep elements without a level: checking one too many is safer than skipping it silently.
         return lvl == "Unassigned" || levelFilter.Contains(lvl);
@@ -624,32 +622,6 @@ public static class ClashModelExtractor
         }
 
         return null;
-    }
-
-    private static bool MatchesLinkActiveViewScope(
-        Document linkDoc,
-        Element elem,
-        Transform linkTransform,
-        BoundingBoxMm? viewBoundsMm,
-        string? viewLevelName)
-    {
-        if (viewBoundsMm is not null)
-        {
-            var elemBox = ComputeElementBoundingBoxMm(elem, linkTransform);
-            if (elemBox is not null && !elemBox.Intersects(viewBoundsMm))
-                return false;
-        }
-        else if (!string.IsNullOrWhiteSpace(viewLevelName))
-        {
-            var lvl = ResolveLevelName(linkDoc, elem);
-            if (!string.Equals(lvl, viewLevelName, StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(lvl, "Unassigned", StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     private static BoundingBoxMm TransformBoundingBoxToWorldMm(BoundingBoxXYZ bb, Transform transform)

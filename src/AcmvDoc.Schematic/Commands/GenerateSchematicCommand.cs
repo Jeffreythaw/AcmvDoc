@@ -4,6 +4,7 @@ using Autodesk.Revit.Attributes;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using AcmvDoc.Commands;
+using AcmvDoc.Dialogs;
 using AcmvDoc.Core.Config;
 using AcmvDoc.Core.Export;
 using AcmvDoc.Core.Schematic;
@@ -46,7 +47,7 @@ public sealed class GenerateSchematicCommand : SafeCommand
         {
             RevitTaskDialog.Show(
                 "ACMV - No MEP Systems Found",
-                "No PipingSystem or MechanicalSystem elements were found in the active model. No changes were made.");
+                "This model has no pipe or duct systems, so there is nothing to draw.\n\nIf the pipes and ducts are in a linked model, open that .rvt file itself and run the command there.");
             return Result.Cancelled;
         }
 
@@ -68,6 +69,10 @@ public sealed class GenerateSchematicCommand : SafeCommand
             includeUnknownDiagnostics = dialog.IncludeUnknownSystemDiagnostics;
         }
 
+        CommandLog.Write($"{Title}: {selectedSystems.Count} of {systemOptions.Count} systems selected");
+        using var busy = new BusyWindow(Title);
+        busy.Say("Reading the selected systems from the model...");
+
         // 3. Extract snapshots, build unified pipe+duct graph, and run Pre-Check BEFORE any Transaction
         var (snapshots, descriptors) = MepModelExtractor.ExtractSnapshots(doc, selectedSystems, includeUnknownDiagnostics);
         var graph = SchematicGraphBuilder.Build(
@@ -77,6 +82,9 @@ public sealed class GenerateSchematicCommand : SafeCommand
             new SchematicGraphOptions(groupRepeatedTerminals));
 
         var preCheck = SchematicModelChecker.CheckMepNetwork(snapshots, graph, config);
+        CommandLog.Write($"{Title}: {snapshots.Count} elements read, {graph.Nodes.Count} symbols, {preCheck.ErrorCount} errors, {preCheck.WarningCount} warnings");
+        busy.Hide();
+
         var exportDir = ExportFolder.Resolve(doc.PathName, config.Output.OutputRootSubfolder);
 
         // 4. Show Pre-Check window (blocks drawing on Errors unless user clicks "Draw anyway")
@@ -107,6 +115,7 @@ public sealed class GenerateSchematicCommand : SafeCommand
             config,
             configPath,
             targetViewName,
+            "MEP",
             title,
             "ACMV - MEP Schematic Generated",
             graph,

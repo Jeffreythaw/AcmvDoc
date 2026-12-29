@@ -218,6 +218,8 @@ public sealed class ClashCheckTests
             SolidBoxResolver);
 
         Assert.True(blockedReport.BlockedByMisalignedLinks);
+        Assert.False(blockedReport.Coverage.IsFullCoverage);
+        Assert.DoesNotContain("0 clashes", blockedReport.Coverage.Headline);
         Assert.Empty(blockedReport.Findings);
 
         // When user explicitly continues, even a solid intersection with that link MUST be Uncertain

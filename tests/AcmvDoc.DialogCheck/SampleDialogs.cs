@@ -2,6 +2,7 @@ using AcmvDoc.ClashCheck.Services;
 using AcmvDoc.ClashCheck.UI;
 using AcmvDoc.Core.ClashCheck;
 using AcmvDoc.Core.ModelCheck;
+using AcmvDoc.Dialogs;
 using AcmvDoc.Core.Models;
 using AcmvDoc.Core.Schematic;
 using AcmvDoc.ModelCheck.Services;
@@ -24,6 +25,7 @@ internal static class SampleDialogs
         ("sld", () => new ElectricalSelectionDialog(Enumerable.Range(1, 9).Select(i => new ElectricalPanelOption(new ElementId(i), $"DB-{i} (Level {i}, {i} power circuit(s))")).ToArray())),
         ("bms", () => new BmsSelectionDialog([new BmsControlCircuitSnapshot(1, "1", "Controls", 2, "DDC-1", Equipment())], Equipment(), string.Empty)),
         ("schematic-precheck", () => new PreCheckDialog(PreCheck(), "MEP Schematic", string.Empty, null)),
+        ("schematic-busy", () => new BusyWindow("ACMV - Schematic")),
         ("clash-setup", () => new ClashSetupDialog(ClashCheckConfig.CreateDefault(), [new LinkSelectionItem("a", LongLink, Date, true), new LinkSelectionItem("b", "Architecture.rvt", null, false)], Levels, "Level 1 - Mechanical Plan - Coordination - Working View")),
         ("clash-precheck", () => new ClashPreCheckDialog(ClashPreCheck())),
         ("clash-progress", () => new ClashProgressDialog()),

@@ -56,7 +56,8 @@ public static class ClashViewIsolator
 
             view3d.IsSectionBoxActive = true;
             view3d.SetSectionBox(sectionBox);
-            tx.Commit();
+            if (tx.Commit() != TransactionStatus.Committed)
+                return (false, "Revit did not save the clash view.");
         }
 
         try

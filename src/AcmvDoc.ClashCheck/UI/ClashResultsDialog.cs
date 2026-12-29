@@ -59,6 +59,7 @@ public sealed class ClashResultsDialog : ScaledDialog
         var summary = Ui.Rows(
             (Ui.Text(coverage.Headline, bold: true, coverage.IsFullCoverage ? WinFormsColor.DarkGreen : WinFormsColor.DarkRed), 0),
             (Ui.Text($"Total in scope: {coverage.TotalElementsInScope} | Checked: {coverage.CheckedElementsCount} | Not Checked elements: {coverage.NotCheckedElementsCount} | Unloaded links: {coverage.UnloadedLinkCount} | Closed worksets: {coverage.ClosedWorksetCount} | Reasons: {ClashCoverageFormatter.FormatReasonBreakdown(coverage.NotCheckedByReason)}"), 0),
+            (Ui.Text(report.Options.ScopeDescription), 0),
             (Ui.Text(ClashCategoryCatalog.ModelLimitationNotice, color: WinFormsColor.DimGray), 0));
         summary.BackColor = coverage.IsFullCoverage ? WinFormsColor.FromArgb(242, 250, 244) : WinFormsColor.FromArgb(255, 246, 232);
 

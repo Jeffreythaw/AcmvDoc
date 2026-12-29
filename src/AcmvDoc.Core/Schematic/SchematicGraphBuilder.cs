@@ -1,4 +1,3 @@
-using System.Globalization;
 using AcmvDoc.Core.Models;
 
 namespace AcmvDoc.Core.Schematic;
@@ -371,7 +370,7 @@ public static class SchematicGraphBuilder
                                 ToNodeId = string.Equals(upstreamEdge.ToNodeId, junction.NodeId, StringComparison.Ordinal)
                                     ? groupedNode.NodeId
                                     : upstreamEdge.ToNodeId,
-                                FlowDisplay = groupedNode.FlowDisplay ?? upstreamEdge.FlowDisplay,
+                                FlowDisplay = groupedNode.FlowDisplay,
                                 SourceElementIds = combinedIds
                             };
                         }
@@ -415,7 +414,7 @@ public static class SchematicGraphBuilder
                             EdgeId = $"{templateEdge.EdgeId}_GRP{groupCounter}",
                             FromNodeId = junction.NodeId,
                             ToNodeId = groupedNode.NodeId,
-                            FlowDisplay = groupedNode.FlowDisplay ?? templateEdge.FlowDisplay,
+                            FlowDisplay = groupedNode.FlowDisplay,
                             SourceElementIds = combinedSourceIds
                         });
 
@@ -480,7 +479,7 @@ public static class SchematicGraphBuilder
                             EdgeId = $"{templateEdge.EdgeId}_GRP{groupCounter}",
                             FromNodeId = parent.NodeId,
                             ToNodeId = groupedNode.NodeId,
-                            FlowDisplay = groupedNode.FlowDisplay ?? templateEdge.FlowDisplay,
+                            FlowDisplay = groupedNode.FlowDisplay,
                             SourceElementIds = combinedSourceIds
                         });
 
@@ -510,13 +509,15 @@ public static class SchematicGraphBuilder
 
         double? totalFlow = null;
         string? flowDisplay = null;
-        var unitLabel = members.Select(m => m.FlowUnitLabel).FirstOrDefault(u => !string.IsNullOrWhiteSpace(u));
+        var unitLabel = members.First().FlowUnitLabel;
 
-        if (members.All(m => m.FlowNumeric is > 0))
+        if (string.IsNullOrWhiteSpace(unitLabel) || members.Any(m => m.FlowUnitLabel != unitLabel))
+            unitLabel = null;
+
+        if (unitLabel is not null && members.All(m => m.FlowNumeric is > 0))
         {
             totalFlow = members.Sum(m => m.FlowNumeric!.Value);
-            var resolvedUnit = string.IsNullOrWhiteSpace(unitLabel) ? "L/s" : unitLabel;
-            flowDisplay = $"{totalFlow.Value.ToString("0.0", CultureInfo.InvariantCulture)} {resolvedUnit}";
+            flowDisplay = SchematicClassifier.FormatFlow(totalFlow, unitLabel);
         }
 
         return new SchematicGraphNode(

@@ -120,6 +120,7 @@ public static class ClashCoverageFormatter
         NotCheckedReason.CancelledByUser => "Cancelled by user",
         NotCheckedReason.GeometryError => "Geometry check error",
         NotCheckedReason.NestedLink => "Nested link",
+        NotCheckedReason.MisalignedLink => "Blocked by link misalignment",
         NotCheckedReason.NothingToCompare => "Nothing to compare",
         _ => reason.ToString()
     };

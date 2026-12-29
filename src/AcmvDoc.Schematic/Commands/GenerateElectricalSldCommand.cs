@@ -46,7 +46,7 @@ public sealed class GenerateElectricalSldCommand : SafeCommand
         {
             RevitTaskDialog.Show(
                 "ACMV - No Electrical Panels Found",
-                "No electrical switchboards or panels were found in the active model. No changes were made.");
+                "This model has no electrical panels, so there is nothing to draw.\n\nIf the panels are in a linked model, open that .rvt file itself and run the command there.");
             return Result.Cancelled;
         }
 
@@ -81,6 +81,7 @@ public sealed class GenerateElectricalSldCommand : SafeCommand
             config,
             configPath,
             targetViewName,
+            "Electrical SLD",
             "ELECTRICAL SINGLE-LINE DIAGRAM (SLD)",
             "ACMV - Electrical SLD Generated",
             build.Graph,

@@ -12,7 +12,7 @@ namespace AcmvDoc.Schematic.UI;
 /// - Lists every Error and Warning with its ElementId.
 /// - Clicking a row or clicking "Select & Zoom" selects and zooms to the element in Revit.
 /// - Exports the check report to CSV.
-/// - When Errors exist, blocks drawing by default (Cancel is default) until the user
+/// - When Errors exist, does not draw until the user
 ///   explicitly clicks "Draw anyway", which marks broken points as "INCOMPLETE - see check report".
 /// </summary>
 public sealed class PreCheckDialog : ScaledDialog
@@ -37,7 +37,7 @@ public sealed class PreCheckDialog : ScaledDialog
         _onSelectAndZoom = onSelectAndZoom;
 
         var statusText = _report.HasErrors
-            ? $"Pre-check found {_report.ErrorCount} Error(s) and {_report.WarningCount} Warning(s). Drawing is blocked by default; fix errors or click 'Draw anyway' to mark incomplete areas."
+            ? $"Pre-check found {_report.ErrorCount} Error(s) and {_report.WarningCount} Warning(s). Nothing is drawn yet. Click 'Draw anyway' to draw now with the problem areas marked INCOMPLETE, or cancel and fix the model first."
             : _report.WarningCount > 0
                 ? $"Pre-check passed with 0 Errors and {_report.WarningCount} Warning(s). Review warnings below or click 'Draw Schematic'."
                 : "Pre-check passed with 0 Errors and 0 Warnings. Ready to draw.";
@@ -103,8 +103,8 @@ public sealed class PreCheckDialog : ScaledDialog
             Close();
         });
 
-        // Safe default: pressing Enter cancels instead of drawing a model with errors.
-        AcceptButton = _report.HasErrors ? btnCancel : btnAction;
+        // With errors, Enter does nothing: it must neither draw nor close the window unnoticed.
+        AcceptButton = _report.HasErrors ? null : btnAction;
         CancelButton = btnCancel;
 
         SetContent(

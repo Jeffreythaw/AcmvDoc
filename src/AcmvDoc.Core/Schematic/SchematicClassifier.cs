@@ -291,13 +291,14 @@ public static partial class SchematicClassifier
         if (!string.IsNullOrWhiteSpace(node.FlowDisplay))
             return node.FlowDisplay.Trim();
 
-        if (node.FlowNumeric is > 0)
-        {
-            var unit = string.IsNullOrWhiteSpace(node.FlowUnitLabel) ? "L/s" : node.FlowUnitLabel.Trim();
-            return $"{node.FlowNumeric.Value.ToString("0.0", CultureInfo.InvariantCulture)} {unit}";
-        }
+        return FormatFlow(node.FlowNumeric, node.FlowUnitLabel) ?? TbcText;
+    }
 
-        return TbcText;
+    internal static string? FormatFlow(double? value, string? unit)
+    {
+        return value is > 0 && !string.IsNullOrWhiteSpace(unit)
+            ? $"{value.Value.ToString("0.####", CultureInfo.InvariantCulture)} {unit.Trim()}"
+            : null;
     }
 
     public static string NormalizeSystemKey(string? systemName, string? systemClassification)

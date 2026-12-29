@@ -236,10 +236,7 @@ public sealed record PlacedSchematicNode(
 public sealed record SchematicLevelBand(
     SchematicLevelInfo Level,
     double BottomYMm,
-    double TopYMm,
-    double UpperLaneTopYMm,
-    double EquipmentCenterYMm,
-    double LowerLaneBottomYMm);
+    double TopYMm);
 
 public sealed record SchematicLayoutOptions(
     bool MarkIncomplete = false,

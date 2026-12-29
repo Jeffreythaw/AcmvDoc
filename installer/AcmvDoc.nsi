@@ -81,6 +81,7 @@ VIAddVersionKey "LegalCopyright" "Copyright (c) ${APP_PUBLISHER}"
 !include "StrFunc.nsh"
 !include "nsDialogs.nsh"
 !include "FileFunc.nsh"
+!include "WordFunc.nsh"
 
 ; Initialize required StrFunc functions for installer and uninstaller
 ${StrStr}
@@ -849,6 +850,12 @@ Function .onInit
   ReadRegStr $PrevDisplayVersion HKCU "${UNINST_REG_KEY}" "DisplayVersion"
   ${If} ${Errors}
     StrCpy $PrevDisplayVersion ""
+  ${Else}
+    ${VersionCompare} "$PrevDisplayVersion" "${APP_VERSION}" $0
+    ${If} $0 == 1
+      MessageBox MB_YESNO|MB_DEFBUTTON2|MB_ICONEXCLAMATION "AcmvDoc $PrevDisplayVersion is installed. Replace it with the older version ${APP_VERSION}?" /SD IDNO IDYES +2
+      Abort
+    ${EndIf}
   ${EndIf}
 
   ${If} ${FileExists} "$APPDATA\Autodesk\Revit\Addins\2025\AcmvDoc.addin"

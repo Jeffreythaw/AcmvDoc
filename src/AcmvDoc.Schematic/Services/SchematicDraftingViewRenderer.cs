@@ -1,4 +1,5 @@
 using Autodesk.Revit.DB;
+using Autodesk.Revit.UI;
 using Nice3point.Revit.Extensions;
 using AcmvDoc.Core.Models;
 using AcmvDoc.Core.Schematic;
@@ -26,10 +27,11 @@ public sealed record SchematicRenderReport(
 /// </summary>
 public static class SchematicDraftingViewRenderer
 {
-    public static SchematicRenderReport Render(
+    public static SchematicRenderReport? Render(
         Document document,
         string draftingViewName,
-        MepSchematicLayout layout)
+        MepSchematicLayout layout,
+        string schematicType)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentException.ThrowIfNullOrWhiteSpace(draftingViewName);
@@ -53,6 +55,7 @@ public static class SchematicDraftingViewRenderer
 
         using var tx = new Transaction(document, "ACMV: Generate Schematic");
         tx.Start();
+        tx.SetFailureHandlingOptions(tx.GetFailureHandlingOptions().SetFailuresPreprocessor(new WarningCollector(warnings)));
 
         var schema = SchematicStorageHelper.GetOrCreateSchema();
         var view = FindOrCreateDraftingView(document, draftingViewName.Trim(), out viewCreated, warnings);
@@ -74,11 +77,32 @@ public static class SchematicDraftingViewRenderer
 
         // Delete ONLY previously generated elements tagged with our Extensible Storage schema.
         // Any user-added detail lines, text notes, dimensions, or clouds remain untouched.
-        var existingManagedIds = SchematicStorageHelper.FindManagedElementIdsInView(document, view);
-        if (existingManagedIds.Count > 0)
+        var existingManagedIds = viewCreated ? Array.Empty<ElementId>() : SchematicStorageHelper.FindManagedElementIdsInView(document, view);
+        if (!viewCreated)
         {
+            if (existingManagedIds.Count == 0)
+                throw new InvalidOperationException("This view has no verified generated content. Choose another view name.");
+
+            var previous = SchematicStorageHelper.ReadKey(view, schema);
+            if (SchematicModelChecker.RequiresReplacementConfirmation(previous, schematicType))
+            {
+                var prompt = new Autodesk.Revit.UI.TaskDialog("ACMV - Replace schematic")
+                {
+                    MainInstruction = $"Replace the generated content in '{view.Name}' with {schematicType}?",
+                    MainContent = $"Previous schematic type: {previous ?? "unknown (older drawing)"}.",
+                    CommonButtons = TaskDialogCommonButtons.Yes | TaskDialogCommonButtons.No,
+                    DefaultButton = TaskDialogResult.No
+                };
+                if (prompt.Show() != TaskDialogResult.Yes)
+                {
+                    tx.RollBack();
+                    return null;
+                }
+            }
+
             var deletedIds = document.Delete(existingManagedIds);
             deletedCount = deletedIds.Count;
+            ConfigureDraftingViewForVectorExport(view, warnings);
         }
 
         var lineStyles = EnsureLineStyles(document, layout.LineStyles, warnings);
@@ -86,7 +110,8 @@ public static class SchematicDraftingViewRenderer
         var textNoteTypes = new Dictionary<string, ElementId>(StringComparer.Ordinal);
         var baseTextNoteType = FindBaseTextNoteType(document);
 
-        var schematicKey = view.Name;
+        SchematicStorageHelper.StampElement(view, schema, schematicType, view.UniqueId);
+        var schematicKey = view.UniqueId;
 
         // 1. Detail Lines
         foreach (var seg in layout.Lines)
@@ -212,7 +237,8 @@ public static class SchematicDraftingViewRenderer
             warnings.Add("No TextNoteType found in document; text annotations were skipped.");
         }
 
-        tx.Commit();
+        if (tx.Commit() != TransactionStatus.Committed)
+            throw new InvalidOperationException("Revit did not save the schematic.");
 
         return new SchematicRenderReport(
             ViewId: view.Id,
@@ -225,6 +251,22 @@ public static class SchematicDraftingViewRenderer
             CreatedTextNotes: createdTexts,
             RenderedNodeIds: renderedNodeIds,
             Warnings: warnings);
+    }
+
+    /// <summary>Moves Revit's own warnings (such as overlapping lines) into the summary instead of a pop-up.</summary>
+    private sealed class WarningCollector(List<string> warnings) : IFailuresPreprocessor
+    {
+        public FailureProcessingResult PreprocessFailures(FailuresAccessor failuresAccessor)
+        {
+            var found = failuresAccessor.GetFailureMessages()
+                .Where(f => f.GetSeverity() == FailureSeverity.Warning)
+                .ToList();
+            foreach (var text in found.Select(f => f.GetDescriptionText()).Distinct())
+                warnings.Add($"Revit: {text}");
+            foreach (var failure in found)
+                failuresAccessor.DeleteWarning(failure);
+            return FailureProcessingResult.Continue;
+        }
     }
 
     private static ViewDrafting? FindOrCreateDraftingView(
@@ -242,14 +284,6 @@ public static class SchematicDraftingViewRenderer
 
         if (existing is not null && !existing.IsTemplate)
         {
-            // Never rescale or draw over a view the user made themselves.
-            if (SchematicStorageHelper.FindManagedElementIdsInView(document, existing).Count == 0)
-            {
-                warnings.Add("A Drafting View with this name already exists and was not made by this add-in. Choose another name.");
-                return null;
-            }
-
-            ConfigureDraftingViewForVectorExport(existing, warnings);
             return existing;
         }
 

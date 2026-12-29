@@ -293,6 +293,20 @@ public sealed class SchematicTests
         Assert.Equal("SAD x 12", groupedNode.Mark);
         Assert.Equal(12, groupedNode.GroupedCount);
         Assert.Equal(1200.0, groupedNode.FlowNumeric);
+        Assert.Equal(SchematicClassifier.TbcText, SchematicClassifier.FormatNodeFlowDisplay(
+            groupedNode with { FlowDisplay = null, FlowUnitLabel = null }));
+
+        foreach (var unit in new[] { "m³/s", null, "mixed" })
+        {
+            var small = elements.Select(e => e.ElementId > 200
+                ? e with { FlowNumeric = 0.000125, FlowUnitLabel = unit == "mixed" && e.ElementId == 201 ? "L/s" : unit }
+                : e).ToList();
+            var result = SchematicGraphBuilder.Build(small, options: new SchematicGraphOptions(GroupRepeatedTerminals: true));
+            var terminal = Assert.Single(result.Nodes, n => n.SymbolKind == SchematicSymbolKind.AirTerminal);
+            Assert.Equal(unit == "m³/s" ? "0.0015 m³/s" : null, terminal.FlowDisplay);
+            Assert.All(result.Edges.Where(e => e.ToNodeId == terminal.NodeId || e.FromNodeId == terminal.NodeId),
+                edge => Assert.Equal(terminal.FlowDisplay, edge.FlowDisplay));
+        }
 
         // Option OFF: keeps all 12 diffusers individually
         var ungroupedGraph = SchematicGraphBuilder.Build(elements, options: new SchematicGraphOptions(GroupRepeatedTerminals: false));

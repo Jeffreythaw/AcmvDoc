@@ -34,12 +34,15 @@ public sealed class BatchExportPdfDwgCommand : SafeCommand
         }
 
         var config = loadResult.Config;
-        var sheets = SheetTargetResolver.ResolveTargetSheets(uiDoc);
+        var sheets = SheetTargetResolver.ResolveTargetSheets(uiDoc, out var all);
         if (sheets.Count == 0)
         {
             TaskDialog.Show("ACMV - No Sheets Found", "No printable sheets were found in the selection or project.");
             return Result.Cancelled;
         }
+
+        if (all && !SheetTargetResolver.ConfirmAll($"Export PDF and DWG for all {sheets.Count} sheets?"))
+            return Result.Cancelled;
 
         var exportFolder = ExportFolder.Resolve(doc.PathName, config.Output.OutputRootSubfolder);
         var stampFolder = DateTimeOffset.Now.ToOffset(TimeSpan.FromHours(8)).ToString("yyyyMMdd_HHmmss");
@@ -99,23 +102,26 @@ public sealed class BatchExportPdfDwgCommand : SafeCommand
             summary.AppendLine(exportFolder.Note);
         summary.AppendLine($"Sheets processed: {sheets.Count}");
         if (config.PdfExport.ExportIndividualSheets)
-            summary.AppendLine($"Individual Vector PDFs: {pdfOk}/{sheets.Count} (AlwaysUseRaster={config.PdfExport.AlwaysUseRaster}, RasterQuality={config.PdfExport.RasterQuality})");
+            summary.AppendLine($"Individual PDFs: {pdfOk}/{sheets.Count} ({(config.PdfExport.AlwaysUseRaster ? "raster" : "vector where possible")}, image quality: {config.PdfExport.RasterQuality})");
         if (combinedResult.HasValue)
         {
             var c = combinedResult.Value;
             summary.AppendLine(c.Succeeded
-                ? $"Combined Vector PDF: {Path.GetFileName(c.CombinedPath)} ({c.SizeKb:F1} KB)"
-                : $"Combined Vector PDF FAILED: {c.Error}");
+                ? $"Combined PDF: {Path.GetFileName(c.CombinedPath)} ({c.SizeKb:F1} KB)"
+                : $"Combined PDF FAILED: {c.Error}");
         }
 
         summary.AppendLine($"AutoCAD 2D DWGs ({config.DwgExport.FileVersion}, {config.DwgExport.ColorMode}, CP 83): {dwgOk}/{sheets.Count}");
         summary.AppendLine($"Drawing Register: {registerPath}");
         summary.AppendLine($"CTB Mapping Guide: {ctbGuidePath}");
 
+        var sheetNumbers = sheets.ToDictionary(s => s.Id, s => s.SheetNumber);
         foreach (var failure in pdfResults.Values.Where(r => !r.Succeeded))
-            summary.AppendLine($"{failure.FileName}: {failure.Error}");
+            summary.AppendLine($"Sheet {sheetNumbers[failure.SheetId]} - {failure.FileName}: {failure.Error}");
         foreach (var failure in dwgResults.Values.Where(r => !r.Succeeded))
-            summary.AppendLine($"{failure.FileName}: {failure.Error}");
+            summary.AppendLine($"Sheet {sheetNumbers[failure.SheetId]} - {failure.FileName}: {failure.Error}");
+
+        File.WriteAllText(Path.Combine(runDir, "Export_Result.txt"), summary.ToString(), Encoding.UTF8);
 
         if (pdfOk != pdfResults.Count || dwgOk != sheets.Count || combinedResult is { Succeeded: false })
         {

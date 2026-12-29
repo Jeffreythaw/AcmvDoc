@@ -52,16 +52,32 @@ public static class SchematicStorageHelper
         element.SetEntity(entity);
     }
 
+    public static string? ReadKey(Element element, Schema schema)
+    {
+        var entity = element.GetEntity(schema);
+        if (!entity.IsValid() || entity.Get<string>(FieldGeneratedBy) != GeneratorName)
+            return null;
+        if (element is ViewDrafting && entity.Get<string>(FieldSourceRef) != element.UniqueId)
+            throw new InvalidOperationException("This view is a copy. Choose a new schematic view name.");
+        return entity.Get<string>(FieldSchematicKey);
+    }
+
     public static ICollection<ElementId> FindManagedElementIdsInView(Document document, ViewDrafting view)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(view);
 
-        if (Schema.Lookup(SchemaGuid) is null)
+        var schema = Schema.Lookup(SchemaGuid);
+        if (schema is null)
             return Array.Empty<ElementId>();
 
-        return document.CollectElements(view)
+        // Older drawings used the view name. New ones use the stable view ID.
+        var key = ReadKey(view, schema) is null ? view.Name : view.UniqueId;
+        return new FilteredElementCollector(document)
+            .OwnedByView(view.Id)
             .WithExtensibleStorage(SchemaGuid)
-            .ToElementIds();
+            .ToElements()
+            .Where(e => ReadKey(e, schema) == key)
+            .Select(e => e.Id).ToList();
     }
 }

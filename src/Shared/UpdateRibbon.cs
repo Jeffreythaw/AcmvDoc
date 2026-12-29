@@ -87,8 +87,15 @@ public static class UpdateRibbon
                 return;
 
             application.Idling -= OnIdling;
-            if (check.IsCompletedSuccessfully)
-                ShowResult(check.Result, button, statePath);
+            try
+            {
+                if (check.IsCompletedSuccessfully)
+                    ShowResult(check.Result, button, statePath);
+            }
+            catch (Exception ex)
+            {
+                Trace.TraceWarning($"Could not display the update notice: {ex.Message}");
+            }
         }
 
         application.Idling += OnIdling;

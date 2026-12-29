@@ -596,7 +596,15 @@ public static partial class MepModelExtractor
         var formatted = param.AsValueString();
         if (!string.IsNullOrWhiteSpace(formatted))
         {
-            return (formatted.Trim(), UnitUtils.ConvertFromInternalUnits(raw, param.GetUnitTypeId()), ExtractUnitSuffix(formatted));
+            try
+            {
+                return (formatted.Trim(), UnitUtils.ConvertFromInternalUnits(raw, param.GetUnitTypeId()), ExtractUnitSuffix(formatted));
+            }
+            catch (Autodesk.Revit.Exceptions.ApplicationException)
+            {
+                // A family parameter named "Flow" can be a plain number without a unit: show it, but do not calculate with it.
+                return (formatted.Trim(), null, null);
+            }
         }
 
         return (null, null, null);

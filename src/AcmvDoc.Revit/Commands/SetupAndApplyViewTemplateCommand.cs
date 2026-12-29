@@ -33,7 +33,7 @@ public sealed class SetupAndApplyViewTemplateCommand : SafeCommand
         var config = loadResult.Config;
         var targetViews = SheetTargetResolver.ResolveTargetViewsForTemplate(
             uiDoc,
-            config.ViewTemplate.ApplyToFloorAndCeilingPlansWhenNoSelection);
+            config.ViewTemplate.ApplyToFloorAndCeilingPlansWhenNoSelection, out var all);
 
         if (targetViews.Count == 0)
         {
@@ -43,8 +43,17 @@ public sealed class SetupAndApplyViewTemplateCommand : SafeCommand
             return Result.Cancelled;
         }
 
+        if (all && !SheetTargetResolver.ConfirmAll($"Apply the template to all {targetViews.Count} plan views?"))
+            return Result.Cancelled;
+
         var service = new ViewTemplateService();
         var report = service.SetupAndApply(uiDoc.Document, config, targetViews);
+
+        if (report.ViewsUpdated == 0)
+        {
+            message = "No target views were updated. " + string.Join(" ", report.Warnings.Take(3));
+            return Result.Failed;
+        }
 
         var summary = new StringBuilder();
         summary.AppendLine($"View Template: {report.TemplateName} ({(report.TemplateCreated ? "Created" : "Updated")})");

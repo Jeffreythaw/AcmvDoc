@@ -62,24 +62,32 @@ public sealed class ViewTemplateService
         // 2. Create/update ParameterFilterElement rules & apply crisp ACMV system overrides
         foreach (var systemPreset in config.AcmvSystems)
         {
-            var filter = CreateOrUpdateAcmvFilter(document, systemPreset, warnings);
-            if (filter is null)
-                continue;
-
-            var ogs = BuildOverrideGraphicSettings(
-                systemPreset.Rgb,
-                systemPreset.ProjectionLineWeight,
-                systemPreset.CutLineWeight,
-                systemPreset.Halftone);
-
-            if (!template.GetFilters().Contains(filter.Id))
+            try
             {
-                template.AddFilter(filter.Id);
-            }
+                var filter = CreateOrUpdateAcmvFilter(document, systemPreset, warnings);
+                if (filter is null)
+                    continue;
 
-            template.SetFilterVisibility(filter.Id, true);
-            template.SetFilterOverrides(filter.Id, ogs);
-            filtersConfigured++;
+                var ogs = BuildOverrideGraphicSettings(
+                    systemPreset.Rgb,
+                    systemPreset.ProjectionLineWeight,
+                    systemPreset.CutLineWeight,
+                    systemPreset.Halftone);
+
+                if (!template.GetFilters().Contains(filter.Id))
+                {
+                    template.AddFilter(filter.Id);
+                }
+
+                template.SetFilterVisibility(filter.Id, true);
+                template.SetFilterOverrides(filter.Id, ogs);
+                filtersConfigured++;
+            }
+            catch (Autodesk.Revit.Exceptions.ApplicationException ex)
+            {
+                // One rule this model does not accept must not undo the whole template.
+                warnings.Add($"Filter '{systemPreset.FilterName}' was skipped: {ex.Message}");
+            }
         }
 
         // 3. Collect RevitLinkInstance elements for Arch/Struct/MEP coordination halftone toning
@@ -103,6 +111,7 @@ public sealed class ViewTemplateService
             catch (Exception ex)
             {
                 warnings.Add($"Could not assign template to view '{view.Name}': {ex.Message}");
+                continue;
             }
 
             foreach (var link in linkInstances)
@@ -131,7 +140,8 @@ public sealed class ViewTemplateService
             }
         }
 
-        tx.Commit();
+        if (tx.Commit() != TransactionStatus.Committed)
+            throw new InvalidOperationException("Revit did not save the view template changes.");
 
         return new ViewTemplateApplyReport(
             template.Name,

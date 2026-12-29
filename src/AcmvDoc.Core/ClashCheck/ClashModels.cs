@@ -33,7 +33,8 @@ public enum NotCheckedReason
     CancelledByUser = 4,
     GeometryError = 5,
     NestedLink = 6,
-    NothingToCompare = 7
+    NothingToCompare = 7,
+    MisalignedLink = 8
 }
 
 public enum LinkAlignmentStatus
@@ -167,6 +168,21 @@ public sealed record GridLineSnapshot(
 public sealed record LevelSnapshot(
     string Name,
     double ElevationMm);
+
+public static class LevelScope
+{
+    public static (double Bottom, double Top)[] Bands(IReadOnlyList<LevelSnapshot> levels, ISet<string> selected)
+    {
+        var heights = levels.Select(l => l.ElevationMm).Distinct().Order().ToArray();
+        return levels.Where(l => selected.Contains(l.Name))
+            .Select(l => (l.ElevationMm, heights.FirstOrDefault(h => h > l.ElevationMm, double.PositiveInfinity)))
+            .ToArray();
+    }
+
+    // Keep unknown bounds so the geometry checks can report missing data.
+    public static bool Intersects((double Bottom, double Top)[] bands, BoundingBoxMm? box) =>
+        box is null || bands.Length == 0 || bands.Any(b => box.MaxZ >= b.Bottom && box.MinZ <= b.Top);
+}
 
 public sealed record WorksetSnapshot(
     int WorksetId,

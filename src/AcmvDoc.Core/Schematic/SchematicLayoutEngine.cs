@@ -5,9 +5,9 @@ namespace AcmvDoc.Core.Schematic;
 /// <summary>
 /// Unified 2D MEP schematic layout engine (coordinates in mm at 1:1 Drafting View scale).
 /// Supports any combination of piping and ductwork systems drawn together:
-/// - Horizontal bands per level sorted by elevation
-/// - Dedicated non-overlapping vertical riser columns per system
-/// - Separated horizontal header lanes per system (upper for supply, lower for return/exhaust/drain)
+/// - One horizontal band per level, sorted by elevation, as high as its rows need
+/// - Inside a band every network reads left to right as a tree, so each connection can be followed
+/// - Risers and loop connections run in their own columns left of the trees
 /// - Pure detail-line, arc, filled-region, and text symbols (no external families):
 ///   Equipment, Pump, Fan, Valve, Damper, AirTerminal, Sprinkler, PlumbingFixture, GenericBox, Junction, OpenEnd
 /// - Guaranteed zero overlapping equipment bounding boxes and all curve segments >= 3.0 mm
@@ -15,12 +15,18 @@ namespace AcmvDoc.Core.Schematic;
 public static class SchematicLayoutEngine
 {
     public const double LevelLabelWidthMm = 48.0;
-    public const double RiserColumnStartXMm = 62.0;
-    public const double RiserColumnSpacingMm = 12.0;
-    public const double EquipmentStartGapMm = 24.0;
-    public const double BaseBandHeightMm = 64.0;
-    public const double ExtraLaneStepMm = 4.5;
-    public const double HorizontalNodeGapMm = 22.0;
+    public const double RiserColumnStartXMm = 56.0;
+    public const double RiserColumnSpacingMm = 4.0;
+    public const double TreeStartGapMm = 8.0;
+    public const double TrunkSpacingMm = 3.5;
+    public const double TrackSpacingMm = 3.5;
+    public const double RowGapMm = 3.0;
+    public const double BandMarginMm = 6.0;
+    public const double MinimumBandHeightMm = 34.0;
+    public const double LooseNodeGapMm = 8.0;
+    public const double LooseRowWidthMm = 420.0;
+    public const double MinimumWidthMm = 270.0;
+    public const double EdgeLabelHeightMm = 2.0;
     public const double RightMarginMm = 26.0;
     public const double MinSegmentLengthMm = 3.0;
 
@@ -80,77 +86,25 @@ public static class SchematicLayoutEngine
             legendStyles.Add(resolved);
         }
 
-        // 2. Assign distinct vertical riser X column and upper/lower lane slot per system
-        var riserXBySystem = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
-        var upperSystems = new List<string>();
-        var lowerSystems = new List<string>();
+        // 2. Place nodes as left-to-right trees, then measure each symbol with its texts to size rows and columns
+        var placement = SchematicTreePlacer.Place(graph);
+        var nodesById = graph.Nodes.ToDictionary(n => n.NodeId, StringComparer.Ordinal);
+        var sizes = graph.Nodes.ToDictionary(n => n.NodeId, n => Measure(n, IsBroken(n, layoutOpts)), StringComparer.Ordinal);
+        var rowPlan = PlanRows(graph, placement, nodesById, sizes);
 
-        for (var i = 0; i < activeSystemKeys.Count; i++)
-        {
-            var sysKey = activeSystemKeys[i];
-            riserXBySystem[sysKey] = RiserColumnStartXMm + i * RiserColumnSpacingMm;
+        // 3. Risers and loop connections share the zone left of the trees; vertical runs that would touch get their own column
+        var routes = BuildRoutes(placement.OtherEdges, rowPlan);
+        var treeStartX = RiserColumnStartXMm + routes.Select(r => r.Column + 1).DefaultIfEmpty(0).Max() * RiserColumnSpacingMm + TreeStartGapMm;
 
-            if (lineStyles[sysKey].PreferLowerLane)
-                lowerSystems.Add(sysKey);
-            else
-                upperSystems.Add(sysKey);
-        }
-
-        var riserZoneRightX = RiserColumnStartXMm
-            + Math.Max(1, activeSystemKeys.Count) * RiserColumnSpacingMm
-            + EquipmentStartGapMm;
-
-        // Expand band height gracefully when many systems are drawn together
-        var maxSideLanes = Math.Max(Math.Max(1, upperSystems.Count), Math.Max(1, lowerSystems.Count));
-        var bandHeight = BaseBandHeightMm + Math.Max(0, maxSideLanes - 1) * ExtraLaneStepMm * 2.0;
-
-        // 3. Build horizontal level bands
-        var levelBands = new List<SchematicLevelBand>(graph.Levels.Count);
-        for (var i = 0; i < graph.Levels.Count; i++)
-        {
-            var level = graph.Levels[i];
-            var bottomY = i * bandHeight;
-            var topY = bottomY + bandHeight;
-            levelBands.Add(new SchematicLevelBand(
-                Level: level,
-                BottomYMm: bottomY,
-                TopYMm: topY,
-                UpperLaneTopYMm: topY - 8.0,
-                EquipmentCenterYMm: bottomY + bandHeight * 0.5,
-                LowerLaneBottomYMm: bottomY + 8.0));
-        }
-
-        // 4. Place nodes left-to-right within their level band (guaranteed non-overlapping!)
-        var placedNodes = new List<PlacedSchematicNode>(graph.Nodes.Count);
-        var placedByNodeId = new Dictionary<string, PlacedSchematicNode>(StringComparer.Ordinal);
-        var maxRightX = riserZoneRightX + 90.0;
-
-        foreach (var band in levelBands)
-        {
-            var bandNodes = graph.Nodes
-                .Where(n => string.Equals(n.LevelName, band.Level.LevelName, StringComparison.OrdinalIgnoreCase))
-                .ToList();
-
-            var cursorX = riserZoneRightX;
-            foreach (var node in bandNodes)
-            {
-                var (w, h) = GetSymbolDimensionsMm(node.SymbolKind);
-                var left = cursorX;
-                var right = left + w;
-                var bottom = band.EquipmentCenterYMm - h * 0.5;
-                var top = band.EquipmentCenterYMm + h * 0.5;
-
-                var rect = new SchematicRectMm(left, bottom, right, top);
-                var placed = new PlacedSchematicNode(node, rect, band.Level.BandIndex);
-
-                placedNodes.Add(placed);
-                placedByNodeId[node.NodeId] = placed;
-
-                cursorX = right + HorizontalNodeGapMm;
-                if (right + RightMarginMm > maxRightX)
-                    maxRightX = right + RightMarginMm;
-            }
-        }
+        // 4. Column positions: node, its label, the trunk, then room for the size and flow text of the next connection
+        var (columnX, trunkX) = PlanColumns(placement, sizes, treeStartX);
+        var placedByNodeId = PlaceNodes(placement, nodesById, rowPlan, columnX, treeStartX);
+        var placedNodes = graph.Nodes.Where(n => placedByNodeId.ContainsKey(n.NodeId)).Select(n => placedByNodeId[n.NodeId]).ToList();
+        var levelBands = rowPlan.Bands;
+        var maxRightX = Math.Max(MinimumWidthMm, RightMarginMm + placedNodes
+            .Select(n => n.Bounds.LeftMm + sizes[n.Node.NodeId].Width)
+            .Concat(routes.Select(r => placedByNodeId[r.Edge.FromNodeId].Bounds.RightMm + EdgeLabelWidth(r.Edge)))
+            .DefaultIfEmpty(0).Max());
 
         var lines = new List<SchematicLineSegment>();
         var arcs = new List<SchematicArcPrimitive>();
@@ -165,120 +119,54 @@ public static class SchematicLayoutEngine
             var elevText = band.Level.ElevationMm.HasValue
                 ? $"EL {band.Level.ElevationMm.Value / 1000.0:+0.00;-0.00;0.00} m"
                 : $"EL {SchematicClassifier.TbcText}";
+            var centerY = (band.BottomYMm + band.TopYMm) * 0.5;
 
-            texts.Add(new SchematicTextPrimitive(
-                Position: new(4.0, band.EquipmentCenterYMm + 3.0),
-                Text: band.Level.LevelName,
-                HeightMm: 3.2,
-                IsBold: true,
-                SourceRef: $"LEVEL_{band.Level.BandIndex}"));
-
-            texts.Add(new SchematicTextPrimitive(
-                Position: new(4.0, band.EquipmentCenterYMm - 4.0),
-                Text: elevText,
-                HeightMm: 2.2,
-                IsBold: false,
-                SourceRef: $"LEVEL_EL_{band.Level.BandIndex}"));
+            texts.Add(new SchematicTextPrimitive(new(4.0, centerY + 5.0), band.Level.LevelName, 3.2, true, $"LEVEL_{band.Level.BandIndex}"));
+            texts.Add(new SchematicTextPrimitive(new(4.0, centerY - 2.0), elevText, 2.2, false, $"LEVEL_EL_{band.Level.BandIndex}"));
         }
 
-        var topBandY = levelBands.Count * bandHeight;
+        var topBandY = levelBands.Select(l => l.TopYMm).DefaultIfEmpty(0).Max();
         AddSegment(lines, new(0, topBandY), new(maxRightX, topBandY), SchematicClassifier.StyleKeyGrid, "BAND_TOP");
         AddSegment(lines, new(LevelLabelWidthMm, 0), new(LevelLabelWidthMm, topBandY), SchematicClassifier.StyleKeyGrid, "LEVEL_DIVIDER");
 
         // 6. Draw all node symbols
-        var brokenIds = layoutOpts.BrokenElementIds;
         foreach (var placed in placedNodes)
-        {
-            var isBrokenNode = layoutOpts.MarkIncomplete && (
-                placed.Node.SymbolKind == SchematicSymbolKind.OpenEnd
-                || (brokenIds is not null && brokenIds.Contains(placed.Node.SourceElementId)));
+            EmitNodeSymbol(placed, IsBroken(placed.Node, layoutOpts), lines, arcs, filledRegions, texts);
 
-            EmitNodeSymbol(placed, isBrokenNode, lines, arcs, filledRegions, texts);
+        // 7a. Tree connections: straight on, or down a trunk beside the parent and across to the child
+        foreach (var branch in placement.Branches)
+        {
+            var parent = placedByNodeId[branch.ParentId].Bounds;
+            var child = placedByNodeId[branch.ChildId].Bounds;
+            var trunk = trunkX[placement.Cells[branch.ParentId].Column] + branch.TrunkIndex * TrunkSpacingMm;
+            var startY = parent.CenterYMm - Math.Min(branch.TrunkIndex * 1.5, parent.HeightMm * 0.4);
+            EmitPolyline(
+                lines,
+                Math.Abs(startY - child.CenterYMm) < 0.01
+                    ? [new(parent.RightMm, startY), new(child.LeftMm, startY)]
+                    : [new(parent.RightMm, startY), new(trunk, startY), new(trunk, child.CenterYMm), new(child.LeftMm, child.CenterYMm)],
+                branch.Edge.SystemKey,
+                branch.Edge.EdgeId);
+            texts.Add(EdgeLabel(branch.Edge, new(child.LeftMm - EdgeLabelWidth(branch.Edge) - 2.0, child.CenterYMm + 3.6)));
         }
 
-        // 7. Route edges orthogonally (horizontal level headers + vertical risers)
-        var riserCounterBySys = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        var edgeCounterByBandSys = new Dictionary<(int Band, string SysKey), int>();
-
-        foreach (var edge in graph.Edges)
+        // 7b. Risers and loops: up to a track above the row, across to the riser zone, along it and back in
+        foreach (var route in routes)
         {
-            if (!placedByNodeId.TryGetValue(edge.FromNodeId, out var fromPlaced)
-                || !placedByNodeId.TryGetValue(edge.ToNodeId, out var toPlaced))
-            {
-                continue;
-            }
-
-            var styleKey = lineStyles.ContainsKey(edge.SystemKey) ? edge.SystemKey : SchematicClassifier.StyleKeyUnknown;
-            var style = lineStyles[styleKey];
-            var fromBand = levelBands[fromPlaced.LevelBandIndex];
-            var toBand = levelBands[toPlaced.LevelBandIndex];
-            var srcRef = edge.EdgeId;
-
-            var fromPort = GetNodePortPoint(fromPlaced, style.PreferLowerLane);
-            var toPort = GetNodePortPoint(toPlaced, style.PreferLowerLane);
-
-            if (edge.IsRiser || fromPlaced.LevelBandIndex != toPlaced.LevelBandIndex)
-            {
-                riserCounterBySys.TryGetValue(edge.SystemKey, out var rIdx);
-                riserCounterBySys[edge.SystemKey] = rIdx + 1;
-
-                var riserX = riserXBySystem.TryGetValue(edge.SystemKey, out var baseX)
-                    ? baseX + (rIdx % 2) * 3.5
-                    : RiserColumnStartXMm;
-
-                var fromLaneY = GetSystemLaneY(fromBand, edge.SystemKey, style.PreferLowerLane, upperSystems, lowerSystems, 0);
-                var toLaneY = GetSystemLaneY(toBand, edge.SystemKey, style.PreferLowerLane, upperSystems, lowerSystems, 0);
-
-                EmitPolyline(
-                    lines,
-                    [
-                        fromPort,
-                        new SchematicPointMm(fromPort.XMm, fromLaneY),
-                        new SchematicPointMm(riserX, fromLaneY),
-                        new SchematicPointMm(riserX, toLaneY),
-                        new SchematicPointMm(toPort.XMm, toLaneY),
-                        toPort
-                    ],
-                    styleKey,
-                    srcRef);
-
-                var midY = Math.Abs(toLaneY - fromLaneY) >= 1.0 ? (fromLaneY + toLaneY) * 0.5 : fromLaneY + 3.5;
-                texts.Add(new SchematicTextPrimitive(
-                    Position: new(riserX + 2.0, midY),
-                    Text: SchematicClassifier.FormatEdgeCallout(edge),
-                    HeightMm: 2.0,
-                    IsBold: false,
-                    SourceRef: $"LBL_{srcRef}"));
-            }
-            else
-            {
-                var laneKey = (fromPlaced.LevelBandIndex, edge.SystemKey);
-                edgeCounterByBandSys.TryGetValue(laneKey, out var eIdx);
-                edgeCounterByBandSys[laneKey] = eIdx + 1;
-
-                var laneY = GetSystemLaneY(fromBand, edge.SystemKey, style.PreferLowerLane, upperSystems, lowerSystems, eIdx % 2);
-
-                EmitPolyline(
-                    lines,
-                    [
-                        fromPort,
-                        new SchematicPointMm(fromPort.XMm, laneY),
-                        new SchematicPointMm(toPort.XMm, laneY),
-                        toPort
-                    ],
-                    styleKey,
-                    srcRef);
-
-                var midX = (fromPort.XMm + toPort.XMm) * 0.5;
-                var labelY = style.PreferLowerLane ? laneY - 3.5 : laneY + 1.8;
-
-                texts.Add(new SchematicTextPrimitive(
-                    Position: new(Math.Max(LevelLabelWidthMm + 2.0, midX - 16.0), labelY),
-                    Text: SchematicClassifier.FormatEdgeCallout(edge),
-                    HeightMm: 2.0,
-                    IsBold: false,
-                    SourceRef: $"LBL_{srcRef}"));
-            }
+            var from = placedByNodeId[route.Edge.FromNodeId].Bounds;
+            var to = placedByNodeId[route.Edge.ToNodeId].Bounds;
+            var fromX = from.LeftMm + from.WidthMm * route.FromShare;
+            var toX = to.LeftMm + to.WidthMm * route.ToShare;
+            var riserX = RiserColumnStartXMm + route.Column * RiserColumnSpacingMm;
+            EmitPolyline(
+                lines,
+                [
+                    new(fromX, from.TopMm), new(fromX, route.FromY), new(riserX, route.FromY),
+                    new(riserX, route.ToY), new(toX, route.ToY), new(toX, to.TopMm)
+                ],
+                route.Edge.SystemKey,
+                route.Edge.EdgeId);
+            texts.Add(EdgeLabel(route.Edge, new(from.RightMm + 1.0, route.FromY + 1.5)));
         }
 
         // 8. Title banner + dynamic legend covering ALL drawn systems + optional disclaimer / INCOMPLETE banner
@@ -323,33 +211,187 @@ public static class SchematicLayoutEngine
         _ => (20.0, 12.0)
     };
 
-    private static SchematicPointMm GetNodePortPoint(PlacedSchematicNode placed, bool preferLower)
+    /// <summary>Room a symbol and its texts take, measured from the left edge and the centre line of the symbol.</summary>
+    private sealed record NodeSize(double Width, double Above, double Below);
+
+    /// <summary>One end of a riser or loop connection: how far along the node's top it leaves, and the height it runs at.</summary>
+    private sealed record RouteEnd(double Share, double TrackY);
+
+    private sealed record Route(SchematicGraphEdge Edge, double FromShare, double FromY, double ToShare, double ToY, int Column);
+
+    private sealed record RowPlan(
+        IReadOnlyList<SchematicLevelBand> Bands,
+        IReadOnlyDictionary<string, double> CenterY,
+        IReadOnlyDictionary<string, double> LooseX,
+        IReadOnlyDictionary<(string EdgeId, bool IsTo), RouteEnd> RouteEnds);
+
+    private static bool IsBroken(SchematicGraphNode node, SchematicLayoutOptions options) =>
+        options.MarkIncomplete
+        && (node.SymbolKind == SchematicSymbolKind.OpenEnd || options.BrokenElementIds?.Contains(node.SourceElementId) == true);
+
+    // Bold Arial at Revit's text height; a little wide on purpose, so that texts do not touch.
+    private static double TextWidth(string text, double heightMm) => text.Length * heightMm * 0.8;
+
+    private static double EdgeLabelWidth(SchematicGraphEdge edge) => TextWidth(SchematicClassifier.FormatEdgeCallout(edge), EdgeLabelHeightMm);
+
+    private static SchematicTextPrimitive EdgeLabel(SchematicGraphEdge edge, SchematicPointMm position) =>
+        new(position, SchematicClassifier.FormatEdgeCallout(edge), EdgeLabelHeightMm, false, $"LBL_{edge.EdgeId}");
+
+    private static NodeSize Measure(SchematicGraphNode node, bool isBroken)
     {
-        var b = placed.Bounds;
-        var dx = Math.Min(3.0, b.WidthMm * 0.2);
-        return preferLower
-            ? new SchematicPointMm(b.CenterXMm + dx, b.BottomMm)
-            : new SchematicPointMm(b.CenterXMm - dx, b.TopMm);
+        var (w, h) = GetSymbolDimensionsMm(node.SymbolKind);
+        var lines = new List<SchematicLineSegment>();
+        var texts = new List<SchematicTextPrimitive>();
+        EmitNodeSymbol(new PlacedSchematicNode(node, new SchematicRectMm(0, -h * 0.5, w, h * 0.5), 0), isBroken, lines, [], [], texts);
+
+        var ys = lines.SelectMany(l => new[] { l.Start.YMm, l.End.YMm })
+            .Concat(texts.SelectMany(t => new[] { t.Position.YMm, t.Position.YMm - t.HeightMm * 1.5 }))
+            .Append(h * 0.5).Append(-h * 0.5).ToList();
+        var right = texts.Where(t => !t.SourceRef.StartsWith("INC_", StringComparison.Ordinal))
+            .Select(t => t.Position.XMm + TextWidth(t.Text, t.HeightMm)).Append(w).Max();
+        return new NodeSize(right, ys.Max(), -ys.Min());
     }
 
-    private static double GetSystemLaneY(
-        SchematicLevelBand band,
-        string sysKey,
-        bool preferLower,
-        List<string> upperSystems,
-        List<string> lowerSystems,
-        int subStagger)
+    /// <summary>Stacks levels bottom-up and rows top-down. Every riser or loop end in a row gets a track of its own above that row.</summary>
+    private static RowPlan PlanRows(
+        MepSchematicGraph graph,
+        SchematicPlacement placement,
+        Dictionary<string, SchematicGraphNode> nodesById,
+        Dictionary<string, NodeSize> sizes)
     {
-        if (preferLower)
+        var endsByNode = placement.OtherEdges
+            .SelectMany(e => new[] { (Node: e.FromNodeId, Ref: (e.EdgeId, IsTo: false)), (Node: e.ToNodeId, Ref: (e.EdgeId, IsTo: true)) })
+            .ToLookup(e => e.Node, e => e.Ref, StringComparer.Ordinal);
+        var treeNodes = placement.Cells.ToLookup(c => nodesById[c.Key].LevelName, StringComparer.OrdinalIgnoreCase);
+        var bands = new List<SchematicLevelBand>(graph.Levels.Count);
+        var centerY = new Dictionary<string, double>(StringComparer.Ordinal);
+        var looseX = new Dictionary<string, double>(StringComparer.Ordinal);
+        var routeEnds = new Dictionary<(string EdgeId, bool IsTo), RouteEnd>();
+        var bottom = 0.0;
+
+        foreach (var level in graph.Levels)
         {
-            var idx = Math.Max(0, lowerSystems.FindIndex(k => string.Equals(k, sysKey, StringComparison.OrdinalIgnoreCase)));
-            return band.LowerLaneBottomYMm + idx * ExtraLaneStepMm + subStagger * 2.5;
+            var rows = treeNodes[level.LevelName]
+                .GroupBy(c => c.Value.Row)
+                .OrderBy(g => g.Key)
+                .Select(g => g.OrderBy(c => c.Value.Column).Select(c => c.Key).ToList())
+                .Concat(LooseRows(placement.LooseNodesByLevel.GetValueOrDefault(level.LevelName, []), sizes, looseX))
+                .Select(row => (
+                    Nodes: row,
+                    Above: row.Max(id => sizes[id].Above) + MinSegmentLengthMm,
+                    Tracks: row.Sum(id => endsByNode[id].Count()),
+                    Below: row.Max(id => sizes[id].Below) + RowGapMm))
+                .ToList();
+
+            var height = 2 * BandMarginMm + rows.Sum(r => r.Above + r.Tracks * TrackSpacingMm + r.Below);
+            var top = bottom + Math.Max(MinimumBandHeightMm, height);
+            var y = top - BandMarginMm;
+            foreach (var row in rows)
+            {
+                y -= row.Tracks * TrackSpacingMm + row.Above;
+                var trackY = y + row.Above;
+                foreach (var id in row.Nodes)
+                {
+                    centerY[id] = y;
+                    var ends = endsByNode[id].ToList();
+                    for (var i = 0; i < ends.Count; i++, trackY += TrackSpacingMm)
+                        routeEnds[ends[i]] = new RouteEnd((i + 1.0) / (ends.Count + 1), trackY);
+                }
+                y -= row.Below;
+            }
+
+            bands.Add(new SchematicLevelBand(level, bottom, top));
+            bottom = top;
         }
-        else
+
+        return new RowPlan(bands, centerY, looseX, routeEnds);
+    }
+
+    /// <summary>Nodes without a connection on their level do not need a row each: they are listed side by side below the trees.</summary>
+    private static List<List<string>> LooseRows(IReadOnlyList<string> nodeIds, Dictionary<string, NodeSize> sizes, Dictionary<string, double> looseX)
+    {
+        var rows = new List<List<string>>();
+        var x = double.MaxValue;
+        foreach (var id in nodeIds)
         {
-            var idx = Math.Max(0, upperSystems.FindIndex(k => string.Equals(k, sysKey, StringComparison.OrdinalIgnoreCase)));
-            return band.UpperLaneTopYMm - idx * ExtraLaneStepMm - subStagger * 2.5;
+            if (x + sizes[id].Width > LooseRowWidthMm)
+            {
+                rows.Add([]);
+                x = 0;
+            }
+            rows[^1].Add(id);
+            looseX[id] = x;
+            x += sizes[id].Width + LooseNodeGapMm;
         }
+        return rows;
+    }
+
+    private static List<Route> BuildRoutes(IReadOnlyList<SchematicGraphEdge> edges, RowPlan rows)
+    {
+        var highestInColumn = new List<double>();
+        var routes = new List<Route>(edges.Count);
+        foreach (var (edge, from, to) in edges
+            .Where(e => rows.RouteEnds.ContainsKey((e.EdgeId, false)) && rows.RouteEnds.ContainsKey((e.EdgeId, true)))
+            .Select(e => (Edge: e, From: rows.RouteEnds[(e.EdgeId, false)], To: rows.RouteEnds[(e.EdgeId, true)]))
+            .OrderBy(r => Math.Min(r.From.TrackY, r.To.TrackY)))
+        {
+            var low = Math.Min(from.TrackY, to.TrackY);
+            var column = highestInColumn.FindIndex(high => high + 1.0 < low);
+            if (column < 0)
+            {
+                column = highestInColumn.Count;
+                highestInColumn.Add(0);
+            }
+            highestInColumn[column] = Math.Max(from.TrackY, to.TrackY);
+            routes.Add(new Route(edge, from.Share, from.TrackY, to.Share, to.TrackY, column));
+        }
+        return routes;
+    }
+
+    private static (double[] ColumnX, double[] TrunkX) PlanColumns(SchematicPlacement placement, Dictionary<string, NodeSize> sizes, double startX)
+    {
+        var count = placement.Cells.Values.Select(c => c.Column + 1).DefaultIfEmpty(0).Max();
+        var nodeWidth = new double[count];
+        var labelWidth = new double[count + 1];
+        var trunks = new int[count];
+        foreach (var branch in placement.Branches)
+        {
+            // Nothing stands to the right of a last node in its row, so only parents need room for their label.
+            var column = placement.Cells[branch.ParentId].Column;
+            nodeWidth[column] = Math.Max(nodeWidth[column], sizes[branch.ParentId].Width);
+            labelWidth[column + 1] = Math.Max(labelWidth[column + 1], EdgeLabelWidth(branch.Edge));
+            trunks[column] = Math.Max(trunks[column], branch.TrunkIndex);
+        }
+
+        var columnX = new double[count];
+        var trunkX = new double[count];
+        var x = startX;
+        for (var i = 0; i < count; i++)
+        {
+            columnX[i] = x;
+            trunkX[i] = x + nodeWidth[i] + MinSegmentLengthMm + 1.0;
+            x = trunkX[i] + trunks[i] * TrunkSpacingMm + labelWidth[i + 1] + 4.0;
+        }
+        return (columnX, trunkX);
+    }
+
+    private static Dictionary<string, PlacedSchematicNode> PlaceNodes(
+        SchematicPlacement placement,
+        Dictionary<string, SchematicGraphNode> nodesById,
+        RowPlan rows,
+        double[] columnX,
+        double startX)
+    {
+        var bandByLevel = rows.Bands.Select((b, i) => (b.Level.LevelName, i)).ToDictionary(p => p.LevelName, p => p.i, StringComparer.OrdinalIgnoreCase);
+        var result = new Dictionary<string, PlacedSchematicNode>(StringComparer.Ordinal);
+        foreach (var (id, y) in rows.CenterY)
+        {
+            var node = nodesById[id];
+            var (w, h) = GetSymbolDimensionsMm(node.SymbolKind);
+            var left = placement.Cells.TryGetValue(id, out var cell) ? columnX[cell.Column] : startX + rows.LooseX[id];
+            result[id] = new PlacedSchematicNode(node, new SchematicRectMm(left, y - h * 0.5, left + w, y + h * 0.5), bandByLevel[node.LevelName]);
+        }
+        return result;
     }
 
     private static void EmitNodeSymbol(

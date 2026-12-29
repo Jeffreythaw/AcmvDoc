@@ -10,8 +10,9 @@ namespace AcmvDoc.Revit.Services;
 /// </summary>
 public static class SheetTargetResolver
 {
-    public static IReadOnlyList<ViewSheet> ResolveTargetSheets(UIDocument uiDocument)
+    public static IReadOnlyList<ViewSheet> ResolveTargetSheets(UIDocument uiDocument, out bool all)
     {
+        all = false;
         ArgumentNullException.ThrowIfNull(uiDocument);
         var document = uiDocument.Document;
 
@@ -38,6 +39,7 @@ public static class SheetTargetResolver
             return [activeSheet];
         }
 
+        all = true;
         var allSheets = document.CollectElements()
             .OfClass<ViewSheet>()
             .ToElements();
@@ -55,8 +57,9 @@ public static class SheetTargetResolver
 
     public static IReadOnlyList<View> ResolveTargetViewsForTemplate(
         UIDocument uiDocument,
-        bool fallbackToFloorAndCeilingPlans)
+        bool fallbackToFloorAndCeilingPlans, out bool all)
     {
+        all = false;
         ArgumentNullException.ThrowIfNull(uiDocument);
         var document = uiDocument.Document;
 
@@ -113,6 +116,7 @@ public static class SheetTargetResolver
         if (!fallbackToFloorAndCeilingPlans)
             return Array.Empty<View>();
 
+        all = true;
         var planViews = document.CollectElements()
             .OfClass<ViewPlan>()
             .ToElements();
@@ -128,6 +132,14 @@ public static class SheetTargetResolver
 
         return viewsById.Values.ToList();
     }
+
+    public static bool ConfirmAll(string question) =>
+        new TaskDialog("ACMV - Confirm scope")
+        {
+            MainInstruction = question,
+            CommonButtons = TaskDialogCommonButtons.Yes | TaskDialogCommonButtons.No,
+            DefaultButton = TaskDialogResult.No
+        }.Show() == TaskDialogResult.Yes;
 
     public static string ReadSheetRevision(ViewSheet sheet)
     {

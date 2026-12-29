@@ -93,6 +93,9 @@ public sealed class RunClashCheckCommand : SafeCommand
             + 2 * Math.Max(clashConfig.AssumedDuctInsulationMm, clashConfig.AssumedPipeInsulationMm);
 
         // 2. Extract model data & solids (strictly read-only; no Transaction opened)
+        using var progressDlg = new ClashProgressDialog();
+        progressDlg.Show();
+        progressDlg.Refresh();
         var extracted = ClashModelExtractor.Extract(
             hostDoc: doc,
             activeView: activeView,
@@ -103,6 +106,9 @@ public sealed class RunClashCheckCommand : SafeCommand
             scope: scope,
             selectedLevelNames: selectedLevels,
             searchMarginMm: maxGapMm);
+
+        progressDlg.Hide();
+        scopeDesc += $" | Skipped: {extracted.SkippedDemolished} demolished, {extracted.SkippedNonPrimary} non-primary design option elements";
 
         // 3. Pre-check (unloaded links, closed worksets, link filenames/dates, grid/level alignment, clearance range)
         var preCheck = ClashPreChecker.RunPreCheck(
@@ -128,25 +134,21 @@ public sealed class RunClashCheckCommand : SafeCommand
         var statusStore = ClashStatusStorageService.Load(doc);
         var solidEngine = new RevitSolidIntersectionEngine(extracted.SolidsByElementKey, maxGapMm);
 
-        ClashCheckReport report;
-        using (var progressDlg = new ClashProgressDialog())
-        {
-            progressDlg.Show();
-            progressDlg.Refresh();
+        progressDlg.Show();
+        progressDlg.Refresh();
 
-            report = ClashEvaluator.Evaluate(
-                sideAElements: extracted.SideAElements,
-                sideBElements: extracted.SideBElements,
-                preCheck: preCheck,
-                options: runOptions,
-                hostGrids: extracted.HostGrids,
-                geometryResolver: solidEngine.MeasurePair,
-                existingStatuses: statusStore,
-                cancellationToken: progressDlg.Token,
-                progressCallback: progressDlg.ReportProgress);
+        var report = ClashEvaluator.Evaluate(
+            sideAElements: extracted.SideAElements,
+            sideBElements: extracted.SideBElements,
+            preCheck: preCheck,
+            options: runOptions,
+            hostGrids: extracted.HostGrids,
+            geometryResolver: solidEngine.MeasurePair,
+            existingStatuses: statusStore,
+            cancellationToken: progressDlg.Token,
+            progressCallback: progressDlg.ReportProgress);
 
-            progressDlg.Close();
-        }
+        progressDlg.Close();
 
         // 5. Show interactive results window
         var currentUser = !string.IsNullOrWhiteSpace(commandData.Application.Application.Username)

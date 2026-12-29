@@ -49,7 +49,7 @@ public sealed class GenerateBmsSchematicCommand : SafeCommand
         {
             RevitTaskDialog.Show(
                 "ACMV - No BMS Circuits or Equipment Found",
-                "No control/data/communication circuits or mechanical/plumbing equipment were found in the active model. No changes were made.");
+                "This model has no control or data circuits and no mechanical or plumbing equipment, so there is nothing to draw.\n\nIf they are in a linked model, open that .rvt file itself and run the command there.");
             return Result.Cancelled;
         }
 
@@ -114,6 +114,7 @@ public sealed class GenerateBmsSchematicCommand : SafeCommand
             config,
             configPath,
             targetViewName,
+            "BMS",
             "BMS CONTROL & POINTS SCHEMATIC",
             "ACMV - BMS Schematic Generated",
             build.Graph,

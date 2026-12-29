@@ -37,6 +37,8 @@ public static class ClashEvaluator
         // Hard safety gate: stop when any link is misaligned unless user explicitly opted to continue.
         if (preCheck.HasMisalignedLinks && !options.ContinueOnMisalignedLinks)
         {
+            notChecked.Add(new NotCheckedItem(NotCheckedReason.MisalignedLink, "Scope", 0,
+                "SCOPE:ALIGNMENT", "Scope", "Run blocked by link misalignment. No pairs were checked."));
             var blockedCoverage = ClashCoverageFormatter.BuildSummary(
                 totalElementsInScope: CountDistinctElements(sideAElements, sideBElements),
                 checkedElementsCount: 0,
@@ -500,7 +502,7 @@ public static class ClashEvaluator
                         ElementId: e.ElementId,
                         UniqueId: e.UniqueId,
                         Category: e.CategoryDisplayName,
-                        Details: $"Element '{e.FamilyAndType}' ({e.CategoryDisplayName}) has no 3D solid geometry."));
+                        Details: $"Element '{e.FamilyAndType}' ({e.CategoryDisplayName}) has no complete set of usable 3D solids and bounds."));
                 }
                 continue;
             }

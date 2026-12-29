@@ -169,6 +169,14 @@ public sealed class SchematicPreCheckSldBmsTests
     }
 
     [Fact]
+    public void ReplacementRequiresConfirmationForUnknownAndDifferentTypes()
+    {
+        Assert.True(SchematicModelChecker.RequiresReplacementConfirmation(null, "BMS"));
+        Assert.True(SchematicModelChecker.RequiresReplacementConfirmation("MEP", "BMS"));
+        Assert.False(SchematicModelChecker.RequiresReplacementConfirmation("MEP", "MEP"));
+    }
+
+    [Fact]
     public void PostDrawVerification_MatchesGroupedCountsAndDetectsMissingNodes()
     {
         // AHU(1) connected to 3 identical diffusers -> grouped into "SAD x 3" (1 AHU + 3 grouped diffusers = 4 items across 2 nodes)
@@ -193,6 +201,11 @@ public sealed class SchematicPreCheckSldBmsTests
         Assert.Equal(4, ok.GraphEquipmentAndTerminalCount);
         Assert.Equal(4, ok.DrawnEquipmentAndTerminalCount);
         Assert.Equal(2, ok.GraphNodeCount);
+
+        var noText = SchematicModelChecker.VerifyPostDrawCounts(graph, layout, createdTextNotes: 0);
+        Assert.False(noText.IsMatch);
+        Assert.Contains("text notes or tags", noText.Summary);
+        Assert.DoesNotContain("Verified", noText.Summary);
 
         // Simulate missing one node during Revit rendering -> must report mismatch!
         var partialRendered = new[] { layout.PlacedNodes[0].Node.NodeId };

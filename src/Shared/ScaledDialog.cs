@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -31,6 +32,20 @@ public abstract class ScaledDialog : System.Windows.Forms.Form
         MinimizeBox = false;
         ShowIcon = false;
         BackColor = System.Drawing.Color.White;
+    }
+
+    /// <summary>
+    /// Opens on top of Revit. Without an owner, a dialog that appears after a long step can end up behind
+    /// Revit's window while Revit waits for it, and it looks as if nothing happens.
+    /// </summary>
+    public new DialogResult ShowDialog() => MainWindow() is { } owner ? base.ShowDialog(owner) : base.ShowDialog();
+
+    public new void Show()
+    {
+        if (MainWindow() is { } owner)
+            base.Show(owner);
+        else
+            base.Show();
     }
 
     /// <summary>Call once, last in the constructor.</summary>
@@ -79,6 +94,14 @@ public abstract class ScaledDialog : System.Windows.Forms.Form
             if (column.Tag is int width)
                 column.Width = (int)Math.Round(width * DeviceDpi / BaseDpi);
     }
+
+    private static NativeOwner? MainWindow()
+    {
+        using var process = Process.GetCurrentProcess();
+        return process.MainWindowHandle is var handle && handle != IntPtr.Zero ? new NativeOwner(handle) : null;
+    }
+
+    private sealed record NativeOwner(IntPtr Handle) : IWin32Window;
 
     private Size Scaled(Size size) =>
         new((int)Math.Round(size.Width * DeviceDpi / BaseDpi), (int)Math.Round(size.Height * DeviceDpi / BaseDpi));

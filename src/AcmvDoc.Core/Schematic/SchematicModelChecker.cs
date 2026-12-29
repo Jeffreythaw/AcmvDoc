@@ -73,6 +73,9 @@ public sealed record SchematicPostDrawCheckResult(
 /// </summary>
 public static class SchematicModelChecker
 {
+    public static bool RequiresReplacementConfirmation(string? previousType, string requestedType) =>
+        string.IsNullOrWhiteSpace(previousType) || previousType != requestedType;
+
     public static SchematicPreCheckReport CheckMepNetwork(
         IReadOnlyList<MepModelElementSnapshot> elements,
         MepSchematicGraph graph,
@@ -297,7 +300,8 @@ public static class SchematicModelChecker
     public static SchematicPostDrawCheckResult VerifyPostDrawCounts(
         MepSchematicGraph graph,
         MepSchematicLayout layout,
-        IReadOnlyCollection<string>? renderedNodeIds = null)
+        IReadOnlyCollection<string>? renderedNodeIds = null,
+        int? createdTextNotes = null)
     {
         ArgumentNullException.ThrowIfNull(graph);
         ArgumentNullException.ThrowIfNull(layout);
@@ -327,6 +331,14 @@ public static class SchematicModelChecker
         var summary = isMatch
             ? $"Verified: {drawnItemCount} equipment/terminal items across {drawnPlaced.Count} schematic nodes match the model graph."
             : $"COUNT MISMATCH: Graph has {expectedItemCount} items ({expectedNodes.Count} nodes), but only {drawnItemCount} items ({drawnPlaced.Count} nodes) were drawn. Missing: {string.Join(", ", missing.Take(10))}";
+
+        var expectedTexts = layout.Texts.Count(t => !string.IsNullOrWhiteSpace(t.Text));
+        if (createdTextNotes is int actual && actual != expectedTexts)
+        {
+            summary = (isMatch ? "" : summary + " ") +
+                $"INCOMPLETE: {actual}/{expectedTexts} text notes or tags drawn. Review annotations before issuing.";
+            isMatch = false;
+        }
 
         return new SchematicPostDrawCheckResult(
             IsMatch: isMatch,
