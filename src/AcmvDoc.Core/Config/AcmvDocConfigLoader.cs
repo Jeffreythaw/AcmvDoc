@@ -114,6 +114,12 @@ public static class AcmvDocConfigLoader
             return new ConfigLoadResult { Errors = ["Deserialized configuration is null."] };
         }
 
+        // Backward compatibility with v0.1.0 / v0.2.0 user configs that predate newer sections.
+        config.Schematic ??= SchematicConfig.CreateDefault();
+        config.ClashCheck ??= ClashCheckConfig.CreateDefault();
+        if (string.IsNullOrWhiteSpace(config.ClashCheck.ClashViewName))
+            config.ClashCheck.ClashViewName = "ACMV_Clash";
+
         var errors = Validate(config);
         return new ConfigLoadResult
         {
@@ -224,6 +230,36 @@ public static class AcmvDocConfigLoader
                 if (string.IsNullOrWhiteSpace(rule.Symbol) || !ValidSchematicSymbols.Contains(rule.Symbol))
                     errors.Add($"Schematic.SymbolMappings[{i}].Symbol '{rule.Symbol}' is invalid.");
             }
+        }
+
+        if (config.ClashCheck is not null)
+        {
+            if (config.ClashCheck.ClearanceWarningMaxMm < config.ClashCheck.ClearanceWarningMinMm)
+                errors.Add("ClashCheck.ClearanceWarningMaxMm must be >= ClashCheck.ClearanceWarningMinMm.");
+
+            if (config.ClashCheck.LinkAlignmentToleranceMm < 0)
+                errors.Add($"ClashCheck.LinkAlignmentToleranceMm ({config.ClashCheck.LinkAlignmentToleranceMm}) must be >= 0.");
+
+            if (config.ClashCheck.AssumedDuctInsulationMm < 0)
+                errors.Add($"ClashCheck.AssumedDuctInsulationMm ({config.ClashCheck.AssumedDuctInsulationMm}) must be >= 0.");
+
+            if (config.ClashCheck.AssumedPipeInsulationMm < 0)
+                errors.Add($"ClashCheck.AssumedPipeInsulationMm ({config.ClashCheck.AssumedPipeInsulationMm}) must be >= 0.");
+
+            if (config.ClashCheck.DuplicatePositionToleranceMm < 0)
+                errors.Add($"ClashCheck.DuplicatePositionToleranceMm ({config.ClashCheck.DuplicatePositionToleranceMm}) must be >= 0.");
+
+            if (config.ClashCheck.DuplicateSizeToleranceMm < 0)
+                errors.Add($"ClashCheck.DuplicateSizeToleranceMm ({config.ClashCheck.DuplicateSizeToleranceMm}) must be >= 0.");
+
+            if (config.ClashCheck.ClusterDistanceMm < 0)
+                errors.Add($"ClashCheck.ClusterDistanceMm ({config.ClashCheck.ClusterDistanceMm}) must be >= 0.");
+
+            if (config.ClashCheck.SectionBoxPaddingMm < 0)
+                errors.Add($"ClashCheck.SectionBoxPaddingMm ({config.ClashCheck.SectionBoxPaddingMm}) must be >= 0.");
+
+            if (string.IsNullOrWhiteSpace(config.ClashCheck.ClashViewName))
+                errors.Add("ClashCheck.ClashViewName is required.");
         }
 
         return errors;

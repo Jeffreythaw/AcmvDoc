@@ -368,7 +368,8 @@ public static class AcmvDocConfigDefaults
                 CtbMappingFileName = "CTB_Mapping_Guide.csv",
                 FileNamePattern = "{SheetNumber}_{SheetName}_{Revision}"
             },
-            Schematic = SchematicConfig.CreateDefault()
+            Schematic = SchematicConfig.CreateDefault(),
+            ClashCheck = ClashCheckConfig.CreateDefault()
         };
     }
 }

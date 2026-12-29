@@ -465,5 +465,18 @@
         "Keywords": ["WC", "BASIN", "SINK", "URINAL", "FLOOR TRAP", "GULLY", "FIXTURE", "TAP", "SHOWER"]
       }
     ]
+  },
+  "ClashCheck": {
+    "DefaultClearanceMm": 50.0,
+    "ClearanceWarningMinMm": 0.0,
+    "ClearanceWarningMaxMm": 300.0,
+    "LinkAlignmentToleranceMm": 5.0,
+    "AssumedDuctInsulationMm": 25.0,
+    "AssumedPipeInsulationMm": 25.0,
+    "DuplicatePositionToleranceMm": 5.0,
+    "DuplicateSizeToleranceMm": 5.0,
+    "ClusterDistanceMm": 500.0,
+    "SectionBoxPaddingMm": 500.0,
+    "ClashViewName": "ACMV_Clash"
   }
 }

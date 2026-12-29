@@ -1,7 +1,7 @@
-Third-Party Notices for AcmvDoc (v0.2.0)
+Third-Party Notices for AcmvDoc (v0.3.0)
 
 1. Nice3point.Revit.Extensions (2025.2.6 / 2026.1.6)
-Bundled with both Documentation & Export (AcmvDoc.Revit.dll) and Schematic (AcmvDoc.Schematic.dll).
+Bundled with Documentation & Export (AcmvDoc.Revit.dll), Schematic (AcmvDoc.Schematic.dll), and Clash Check (AcmvDoc.ClashCheck.dll).
 
 MIT License
 

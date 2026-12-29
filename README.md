@@ -1,30 +1,32 @@
 # AcmvDoc
 
-> **v0.2.0 pre-release. The installer and add-ins (Documentation & Export and Schematic) have not been tested in Windows Revit.** Test on a copy of a model before issuing drawings. AutoCAD plot output and generated schematics also need visual verification.
+> **v0.3.0 pre-release. The installer and add-ins (Documentation & Export, Schematic, and Clash Check) have not been tested in Windows Revit.** Test on a copy of a model before issuing drawings or coordination reports. AutoCAD plot output, generated schematics, and clash findings also need visual and engineering verification.
 
-AcmvDoc uses [one ACMV preset](config/acmv-doc-config.json) for Revit documentation, CP 83 export, and automated schematic drafting. Check project layer requirements, symbol mappings, and the Revit line weight table before plotting.
+AcmvDoc uses [one ACMV preset](config/acmv-doc-config.json) for Revit documentation, CP 83 export, automated schematic drafting, and ACMV clash checking. Check project layer requirements, symbol mappings, clash tolerances, and the Revit line weight table before issuing deliverables.
 
 ## Windows installation
 
-Close Revit. Download `AcmvDoc-Setup-0.2.0.exe` from the release assets, double-click it, and choose the add-in component(s) per detected Revit version (2025 and/or 2026):
+Close Revit. Download `AcmvDoc-Setup-0.3.0.exe` from the release assets, double-click it, and choose the add-in component(s) per detected Revit version (2025 and/or 2026):
 
 - **Documentation & Export** (`AcmvDoc.addin` / `AcmvDoc.Revit.dll`): View Template setup, Vector PDF + CP 83 DWG batch export, Drawing Register, and Config Folder commands.
 - **Schematic** (`AcmvDoc.Schematic.addin` / `AcmvDoc.Schematic.dll`): Pre-check and Drafting View generator with **MEP Schematic**, **Electrical SLD**, and **BMS Schematic** commands under the **Schematic** panel.
+- **Clash Check** (`AcmvDoc.ClashCheck.addin` / `AcmvDoc.ClashCheck.dll`): ACMV clash & clearance checker with pre-check verification, link alignment gating, coverage reporting, dedicated `ACMV_Clash` 3D isolation, local project status tracking, and formula-safe CSV export under the **Clash Check** panel.
 
-Both components are selected by default and at least one component must be chosen. Either component works independently when installed alone; when both are installed together, they share the same ribbon tab configured in `%AppData%\AcmvDoc\tab-name.txt` (default `ACMV`) regardless of load order and share a single aligned copy of `AcmvDoc.Core.dll` and `Nice3point.Revit.Extensions.dll` per Revit version.
+All three components are selected by default and at least one component must be chosen. Any single component works independently when installed alone; when installed together, they share the same ribbon tab configured in `%AppData%\AcmvDoc\tab-name.txt` (default `ACMV`) regardless of load order and share a single aligned copy of `AcmvDoc.Core.dll` and `Nice3point.Revit.Extensions.dll` per Revit version.
 
 ### Modify, upgrade, uninstall, and silent install
 
-- **Modify**: Re-run `AcmvDoc-Setup-0.2.0.exe` to see currently installed components, add missing ones, or uncheck components to remove them.
-- **Upgrade from v0.1.0**: Run `AcmvDoc-Setup-0.2.0.exe` directly over v0.1.0. Existing `Documentation & Export` assemblies are upgraded in place and `%AppData%\AcmvDoc\` is preserved.
+- **Modify**: Re-run `AcmvDoc-Setup-0.3.0.exe` to see currently installed components, add missing ones, or uncheck components to remove them.
+- **Upgrade from v0.1.0 / v0.2.0**: Run `AcmvDoc-Setup-0.3.0.exe` directly over v0.1.0 or v0.2.0. Existing assemblies are upgraded in place, `%AppData%\AcmvDoc\` is preserved, and existing `acmv-doc-config.json` files without newer sections automatically use built-in defaults.
 - **Uninstall**: Uninstall via Windows Installed Apps or `%LocalAppData%\AcmvDoc\Uninstall.exe`. Editable settings (`acmv-doc-config.json`, `CTB_Mapping_Guide.csv`, `tab-name.txt`) in `%AppData%\AcmvDoc\` are never deleted.
 - **Silent install examples**:
 
 ```bat
-AcmvDoc-Setup-0.2.0.exe /S
-AcmvDoc-Setup-0.2.0.exe /S /COMPONENTS=doc
-AcmvDoc-Setup-0.2.0.exe /S /COMPONENTS=schematic /REVIT=2026
-AcmvDoc-Setup-0.2.0.exe /S /COMPONENTS=doc,schematic /REVIT=2025,2026 /TABNAME=ACMV
+AcmvDoc-Setup-0.3.0.exe /S
+AcmvDoc-Setup-0.3.0.exe /S /COMPONENTS=doc
+AcmvDoc-Setup-0.3.0.exe /S /COMPONENTS=schematic /REVIT=2026
+AcmvDoc-Setup-0.3.0.exe /S /COMPONENTS=clash /REVIT=2025
+AcmvDoc-Setup-0.3.0.exe /S /COMPONENTS=doc,schematic,clash /REVIT=2025,2026 /TABNAME=ACMV
 ```
 
 ## Schematic add-in (`Schematic` panel)
@@ -61,11 +63,41 @@ All three schematic commands run a **pre-check before opening any Revit transact
 - Auto-generates a BMS Points CSV template populated with selected equipment (`AHU`, `FCU`, `Pump`, `Fan`, `Chiller`), then parses user-filled `AI` / `AO` / `DI` / `DO` rows strictly to draw **Controller → Equipment → Points** without fabricating any point absent from the CSV.
 - Stamps **`For coordination only - to be verified by responsible engineer`** on the view.
 
+## Clash Check add-in (`Clash Check` panel)
+
+Checks selectable **ACMV services** (ducts, duct fittings/accessories, air terminals, flex ducts, ACMV pipes, pipe fittings/accessories, mechanical equipment) against selectable **target categories** (structural framing, columns, floors, walls, ceilings, sprinklers, cable trays, conduits, other pipes, and Generic Models) across the host model and selected `RevitLinkInstance` links, scoped to **Whole Model**, **Active View**, or **Selected Level(s)**. **The add-in never moves or edits ducts, pipes, or any model geometry.**
+
+### Pre-check and link verification
+
+- Detects **unloaded links** and **closed worksets** before running and carries them into the **Not Checked** coverage summary.
+- Displays every linked model's **file name and modification date** and requires user confirmation before checking.
+- Compares matching **Grid** and **Level** names between host and transformed links against `ClashCheck.LinkAlignmentToleranceMm` (default `5 mm`).
+  - If a link is **misaligned**, the check **stops by default** (`Cancel` is default); only if the user explicitly chooses to continue does it proceed, marking **all findings involving that link as `Uncertain`**.
+  - If no matching grid or level names exist, alignment is explicitly reported as **`Cannot verify`**.
+- Warns when the clearance setting is abnormal (`< 0 mm` or `> 300 mm`, configurable via `ClashCheck.ClearanceWarningMinMm` / `ClearanceWarningMaxMm`; default clearance is `50 mm`).
+
+### Detection, classification, and coverage guarantees
+
+- **Two-stage check**: Link-transformed bounding-box broad-phase followed by solid boolean intersection and surface distance narrow-phase. Any check that falls back to bounding boxes alone is **never marked `Confirmed`** — it is always marked **`Uncertain`**.
+- **Outer-insulation clearance**: Clearance is measured from the outside of modeled insulation (`gap < clearanceMm` = Clearance issue, e.g., `49 mm` fails a `50 mm` clearance check while `50 mm` and `51 mm` pass). When insulation is not modeled on ducts/pipes, configured assumed thicknesses (`AssumedDuctInsulationMm` / `AssumedPipeInsulationMm`, default `25 mm`) are applied and the finding is marked **`assumed`** (`Uncertain`).
+- **Four result classes**: `Confirmed` (verified solid intersection), `Clearance` (separated, strictly below required clearance), `Uncertain` (assumed insulation, Generic Model with uncertain category, box-only fallback, or user-continued misaligned link), and `Not Checked` (unloaded link, closed workset, no 3D solid, CAD import, or user cancellation mid-run).
+- **Exclusions & duplicates**: Directly connected MEP elements and insulation paired with its own host are excluded. Overlapping elements of the same category, size, and location are separated into a dedicated **Duplicates** list.
+- **Coverage first**: The top of both the results window and CSV report displays total / checked / not-checked counts and reasons. **Whenever any item is `Not Checked` (or unloaded/closed/cancelled), the tool never displays `"0 clash"` or `"No clashes"`.**
+- **Scope**: the chosen view or levels limit the ACMV side. The other side is taken by position around it, so a beam from the level above or one hidden in the view is still compared.
+- **Not reported by design**: air terminals against ceilings, connected elements, clearance (not overlap) between parts joined through the same duct, pipe or fitting, demolished elements, and non-primary design options. Nested links are listed as `Not Checked`.
+- **Gap accuracy**: gaps are measured between triangulated surfaces. Round ducts and pipes can differ by a few mm, so review results near the limit.
+- **Grouping & 3D isolation**: Nearby clashes sharing the same level, category pair, and cause are grouped (`GRP-001`, etc.) with level, nearest grid, sizes, element IDs, link names, and overlap/shortfall mm. Clicking a clash isolates it in a dedicated add-in-owned 3D view (`ACMV_Clash`) with a padded section box without modifying any user views.
+- **Local review status & CSV export**: Stores `New` / `Reviewed` / `Accepted` (reason mandatory for `Accepted`), local username, date, and geometry snapshot inside `ProjectInformation` Extensible Storage (keyed by canonical `ModelKey + UniqueId`; stays strictly inside the local Revit project and is never transmitted). Moving or resizing either element automatically resets status back to `New`. CSV exports guard against Excel formula injection (`=`, `+`, `-`, `@`, Tab, CR).
+
+### Model vs site limitation
+
+> **Important limitation:** This tool can only evaluate geometry modeled in Revit. Unmodeled elements (hangers, supports, brackets, access clearances, flanges, valves/fittings omitted from the model) and site as-built deviations are unknown to this tool and must still be verified during coordination and on site.
+
 ## Application support
 
 | Application | Available | Limits |
 | --- | --- | --- |
-| Revit 2025 / 2026 | View template, sheet PDF & CP 83 DWG, CSV register, MEP/SLD/BMS Schematics + Pre-Check | Windows host verification pending. Some 3D/shaded views may rasterize. |
+| Revit 2025 / 2026 | View template, sheet PDF & CP 83 DWG, CSV register, MEP/SLD/BMS Schematics + Pre-Check, ACMV Clash Check | Windows host verification pending. Some 3D/shaded views may rasterize. Unmodeled/site items cannot be checked. |
 | Blender with Bonsai | IFC materials, classification CSV and SVG CSS | No sheet PDF or DWG export |
 | FreeCAD | IFC styling, Draft layers, plan DXF, PDF and CSV | Requires a separate preset copy or environment variable |
 | CADCraft | Metric DXF template, layer updates and CLI generation | No in-app extension. Existing entity overrides remain. |
@@ -91,13 +123,13 @@ python3 -m unittest discover -s tests/integrations
 bash scripts/build-installer.sh
 ```
 
-The installer is written to `dist/AcmvDoc-Setup-0.2.0.exe`. CI skips the CADCraft CLI test when the app is absent. Blender and FreeCAD host checks live under `tests/integrations/run_*_e2e.py` and require the corresponding applications.
+The installer is written to `dist/AcmvDoc-Setup-0.3.0.exe`. CI skips the CADCraft CLI test when the app is absent. Blender and FreeCAD host checks live under `tests/integrations/run_*_e2e.py` and require the corresponding applications.
 
 ## Licensing
 
 [MIT](LICENSE) applies to AcmvDoc except the [Blender extension](integrations/blender/acmv_doc/blender_manifest.toml), distributed under [GPL-3.0-or-later](integrations/blender/acmv_doc/COPYING). Shared preset data remains MIT. Distribute the extension with its corresponding source and licenses.
 
-The installer includes `Nice3point.Revit.Extensions` 2025.2.6 / 2026.1.6 under [MIT](NOTICE.txt). Autodesk Revit API assemblies are compile-time references supplied at runtime by Revit. The Schematic UI uses the .NET 8 Windows Desktop (`System.Windows.Forms`) runtime shipped with Revit 2025 / 2026 (no additional runtime NuGet packages). The CADCraft helper uses separately installed `ezdxf` (MIT). `Microsoft.NET.Test.Sdk` (MIT) and `xUnit` and its Visual Studio runner (Apache-2.0) are test dependencies. Host applications and Bonsai are installed separately.
+The installer includes `Nice3point.Revit.Extensions` 2025.2.6 / 2026.1.6 under [MIT](NOTICE.txt). Autodesk Revit API assemblies are compile-time references supplied at runtime by Revit. The Schematic and Clash Check UIs use the .NET 8 Windows Desktop (`System.Windows.Forms`) runtime shipped with Revit 2025 / 2026 (no additional runtime NuGet packages). The CADCraft helper uses separately installed `ezdxf` (MIT). `Microsoft.NET.Test.Sdk` (MIT) and `xUnit` and its Visual Studio runner (Apache-2.0) are test dependencies. Host applications and Bonsai are installed separately.
 
 ## ACI Color ID -> Lineweight (mm) -> CP 83 Layer -> System Mapping Table
 

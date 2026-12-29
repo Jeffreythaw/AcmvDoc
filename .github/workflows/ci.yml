@@ -17,13 +17,16 @@ jobs:
         run: |
           test -f manifests/AcmvDoc.addin
           test -f manifests/AcmvDoc.Schematic.addin
+          test -f manifests/AcmvDoc.ClashCheck.addin
           for dll in \
             "src/AcmvDoc.Revit/bin/Release R25/Revit2025/AcmvDoc.Core.dll" \
             "src/AcmvDoc.Revit/bin/Release R25/Revit2025/AcmvDoc.Revit.dll" \
             "src/AcmvDoc.Schematic/bin/Release R25/Revit2025/AcmvDoc.Schematic.dll" \
+            "src/AcmvDoc.ClashCheck/bin/Release R25/Revit2025/AcmvDoc.ClashCheck.dll" \
             "src/AcmvDoc.Revit/bin/Release R26/Revit2026/AcmvDoc.Core.dll" \
             "src/AcmvDoc.Revit/bin/Release R26/Revit2026/AcmvDoc.Revit.dll" \
-            "src/AcmvDoc.Schematic/bin/Release R26/Revit2026/AcmvDoc.Schematic.dll"; do
+            "src/AcmvDoc.Schematic/bin/Release R26/Revit2026/AcmvDoc.Schematic.dll" \
+            "src/AcmvDoc.ClashCheck/bin/Release R26/Revit2026/AcmvDoc.ClashCheck.dll"; do
             test -f "$dll"
             ! LC_ALL=C grep -q "/Users/" "$dll"
           done

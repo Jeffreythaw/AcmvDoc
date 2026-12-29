@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RevitAddIns>
+  <AddIn Type="Application">
+    <Name>ACMV Clash Check</Name>
+    <Assembly>AcmvDoc\AcmvDoc.ClashCheck.dll</Assembly>
+    <AddInId>4F9D7C21-8B3E-4A65-9D14-3C7E8F2A6B51</AddInId>
+    <FullClassName>AcmvDoc.ClashCheck.ClashCheckApplication</FullClassName>
+    <VendorId>ACMVDOC</VendorId>
+    <VendorDescription>AcmvDoc contributors - ACMV Clash Check Add-in</VendorDescription>
+  </AddIn>
+</RevitAddIns>

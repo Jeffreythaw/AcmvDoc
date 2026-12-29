@@ -17,6 +17,7 @@ public sealed class AcmvDocConfig
     public DwgExportConfig DwgExport { get; set; } = new();
     public OutputConfig Output { get; set; } = new();
     public SchematicConfig Schematic { get; set; } = SchematicConfig.CreateDefault();
+    public ClashCheckConfig ClashCheck { get; set; } = ClashCheckConfig.CreateDefault();
 }
 
 public sealed class RgbColor
@@ -261,4 +262,21 @@ public sealed class SchematicSymbolRule
     public List<string> Categories { get; set; } = new();
     public List<string> PartTypes { get; set; } = new();
     public List<string> Keywords { get; set; } = new();
+}
+
+public sealed class ClashCheckConfig
+{
+    public double DefaultClearanceMm { get; set; } = 50.0;
+    public double ClearanceWarningMinMm { get; set; } = 0.0;
+    public double ClearanceWarningMaxMm { get; set; } = 300.0;
+    public double LinkAlignmentToleranceMm { get; set; } = 5.0;
+    public double AssumedDuctInsulationMm { get; set; } = 25.0;
+    public double AssumedPipeInsulationMm { get; set; } = 25.0;
+    public double DuplicatePositionToleranceMm { get; set; } = 5.0;
+    public double DuplicateSizeToleranceMm { get; set; } = 5.0;
+    public double ClusterDistanceMm { get; set; } = 500.0;
+    public double SectionBoxPaddingMm { get; set; } = 500.0;
+    public string ClashViewName { get; set; } = "ACMV_Clash";
+
+    public static ClashCheckConfig CreateDefault() => new();
 }

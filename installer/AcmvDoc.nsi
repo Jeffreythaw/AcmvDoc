@@ -1,12 +1,13 @@
 ; AcmvDoc Revit 2025 / 2026 Per-User Windows Installer (NSIS 3.x)
-; Supports selectable components per Revit version ("Documentation & Export" and "Schematic"),
-; modify (add/remove) on re-run, upgrade from v0.1.0, silent CLI switches, and preserving %AppData%\AcmvDoc.
+; Supports selectable components per Revit version ("Documentation & Export", "Schematic", and "Clash Check"),
+; modify (add/remove) on re-run, upgrade from v0.1.0 / v0.2.0, silent CLI switches (/COMPONENTS=doc,schematic,clash),
+; and preserving %AppData%\AcmvDoc.
 ; Built cross-platform via makensis (macOS / Linux / Windows).
 
 Unicode True
 
 !ifndef APP_VERSION
-  !define APP_VERSION "0.2.0"
+  !define APP_VERSION "0.3.0"
 !endif
 !ifndef APP_NAME
   !define APP_NAME "AcmvDoc"
@@ -25,6 +26,12 @@ Unicode True
 !endif
 !ifndef R26_SCHEM_DIR
   !define R26_SCHEM_DIR "../src/AcmvDoc.Schematic/bin/Release R26/Revit2026"
+!endif
+!ifndef R25_CLASH_DIR
+  !define R25_CLASH_DIR "../src/AcmvDoc.ClashCheck/bin/Release R25/Revit2025"
+!endif
+!ifndef R26_CLASH_DIR
+  !define R26_CLASH_DIR "../src/AcmvDoc.ClashCheck/bin/Release R26/Revit2026"
 !endif
 !ifndef OUT_FILE
   !define OUT_FILE "../dist/AcmvDoc-Setup-${APP_VERSION}.exe"
@@ -81,13 +88,17 @@ Var HasRevit2025
 Var HasRevit2026
 Var ExistingR25Doc
 Var ExistingR25Schem
+Var ExistingR25Clash
 Var ExistingR26Doc
 Var ExistingR26Schem
+Var ExistingR26Clash
 Var PrevDisplayVersion
 Var IsUpgradeFromV01
+Var IsUpgradeFromV02
 Var IsModifyMode
 Var WantDoc
 Var WantSchem
+Var WantClash
 Var WantR25
 Var WantR26
 Var TabName
@@ -102,7 +113,7 @@ Var TabNameText
 !define MUI_COMPONENTSPAGE_SMALLDESC
 
 !define MUI_WELCOMEPAGE_TITLE "Welcome to ${APP_NAME} ${APP_VERSION} Setup"
-!define MUI_WELCOMEPAGE_TEXT "This wizard installs, modifies, or upgrades ${APP_NAME} (${APP_VERSION}) for Autodesk Revit 2025 and/or 2026 for the current Windows user (no Administrator rights required).$\r$\n$\r$\nChoose 'Documentation & Export', 'Schematic', or both for each Revit version. Both add-ins share the same ribbon tab when installed together.$\r$\n$\r$\nPlease close Autodesk Revit before continuing."
+!define MUI_WELCOMEPAGE_TEXT "This wizard installs, modifies, or upgrades ${APP_NAME} (${APP_VERSION}) for Autodesk Revit 2025 and/or 2026 for the current Windows user (no Administrator rights required).$\r$\n$\r$\nChoose 'Documentation & Export', 'Schematic', 'Clash Check', or any combination per Revit version. Installed add-ins work independently and share one ribbon tab.$\r$\n$\r$\nPlease close Autodesk Revit before continuing."
 !insertmacro MUI_PAGE_WELCOME
 
 !define MUI_COMPONENTSPAGE_TEXT_TOP "Select the add-in component(s) to install per Revit version. Re-running Setup shows installed components so you can add or remove them. At least one component must remain selected."
@@ -388,6 +399,12 @@ FunctionEnd
   Delete "$APPDATA\Autodesk\Revit\Addins\${YEAR}\AcmvDoc\AcmvDoc.Schematic.deps.json"
 !macroend
 
+!macro REMOVE_CLASH_COMPONENT YEAR
+  Delete "$APPDATA\Autodesk\Revit\Addins\${YEAR}\AcmvDoc.ClashCheck.addin"
+  Delete "$APPDATA\Autodesk\Revit\Addins\${YEAR}\AcmvDoc\AcmvDoc.ClashCheck.dll"
+  Delete "$APPDATA\Autodesk\Revit\Addins\${YEAR}\AcmvDoc\AcmvDoc.ClashCheck.deps.json"
+!macroend
+
 !macro REMOVE_SHARED_FILES YEAR
   Delete "$APPDATA\Autodesk\Revit\Addins\${YEAR}\AcmvDoc\AcmvDoc.Core.dll"
   Delete "$APPDATA\Autodesk\Revit\Addins\${YEAR}\AcmvDoc\Nice3point.Revit.Extensions.dll"
@@ -420,7 +437,7 @@ Function TabNamePageCreate
     Abort
   ${EndIf}
 
-  ${NSD_CreateLabel} 0 0 100% 30u "Enter the tab name to display on the Autodesk Revit ribbon (1 to ${MAX_TAB_NAME_LEN} characters, Unicode supported).$\r$\nDefault is '${DEFAULT_TAB_NAME}'. Both add-in components share this tab via %AppData%\AcmvDoc\tab-name.txt."
+  ${NSD_CreateLabel} 0 0 100% 30u "Enter the tab name to display on the Autodesk Revit ribbon (1 to ${MAX_TAB_NAME_LEN} characters, Unicode supported).$\r$\nDefault is '${DEFAULT_TAB_NAME}'. All installed AcmvDoc components share this tab via %AppData%\AcmvDoc\tab-name.txt."
   Pop $0
 
   ${NSD_CreateLabel} 0 38u 100% 12u "Revit ribbon tab name:"
@@ -493,6 +510,18 @@ SectionGroup /e "Revit 2025" SECGRP_R25
     File "${R25_SCHEM_DIR}/AcmvDoc.Schematic.deps.json"
   SectionEnd
 
+  Section "Clash Check" SEC_R25_CLASH
+    SetShellVarContext current
+    DetailPrint "Installing ACMV Clash Check for Autodesk Revit 2025..."
+
+    SetOutPath "$APPDATA\Autodesk\Revit\Addins\2025"
+    File "${R25_CLASH_DIR}/AcmvDoc.ClashCheck.addin"
+
+    SetOutPath "$APPDATA\Autodesk\Revit\Addins\2025\AcmvDoc"
+    File "${R25_CLASH_DIR}/AcmvDoc.ClashCheck.dll"
+    File "${R25_CLASH_DIR}/AcmvDoc.ClashCheck.deps.json"
+  SectionEnd
+
 SectionGroupEnd
 
 SectionGroup /e "Revit 2026" SECGRP_R26
@@ -521,6 +550,18 @@ SectionGroup /e "Revit 2026" SECGRP_R26
     File "${R26_SCHEM_DIR}/AcmvDoc.Schematic.deps.json"
   SectionEnd
 
+  Section "Clash Check" SEC_R26_CLASH
+    SetShellVarContext current
+    DetailPrint "Installing ACMV Clash Check for Autodesk Revit 2026..."
+
+    SetOutPath "$APPDATA\Autodesk\Revit\Addins\2026"
+    File "${R26_CLASH_DIR}/AcmvDoc.ClashCheck.addin"
+
+    SetOutPath "$APPDATA\Autodesk\Revit\Addins\2026\AcmvDoc"
+    File "${R26_CLASH_DIR}/AcmvDoc.ClashCheck.dll"
+    File "${R26_CLASH_DIR}/AcmvDoc.ClashCheck.deps.json"
+  SectionEnd
+
 SectionGroupEnd
 
 Section -Post
@@ -529,6 +570,7 @@ Section -Post
   ; --- Revit 2025 shared files & modify-remove reconciliation ---
   ${If} ${SectionIsSelected} ${SEC_R25_DOC}
   ${OrIf} ${SectionIsSelected} ${SEC_R25_SCHEM}
+  ${OrIf} ${SectionIsSelected} ${SEC_R25_CLASH}
     DetailPrint "Updating shared AcmvDoc dependencies for Autodesk Revit 2025..."
     !insertmacro INSTALL_SHARED_FILES "2025" "${R25_DIR}"
     WriteRegDWORD HKCU "${UNINST_REG_KEY}" "InstalledR25" 1
@@ -536,6 +578,7 @@ Section -Post
     DetailPrint "Removing unselected Revit 2025 add-in files (if present)..."
     !insertmacro REMOVE_DOC_COMPONENT "2025"
     !insertmacro REMOVE_SCHEM_COMPONENT "2025"
+    !insertmacro REMOVE_CLASH_COMPONENT "2025"
     !insertmacro REMOVE_SHARED_FILES "2025"
     WriteRegDWORD HKCU "${UNINST_REG_KEY}" "InstalledR25" 0
   ${EndIf}
@@ -554,9 +597,17 @@ Section -Post
     WriteRegDWORD HKCU "${UNINST_REG_KEY}" "InstalledR25Schematic" 0
   ${EndIf}
 
+  ${If} ${SectionIsSelected} ${SEC_R25_CLASH}
+    WriteRegDWORD HKCU "${UNINST_REG_KEY}" "InstalledR25ClashCheck" 1
+  ${Else}
+    !insertmacro REMOVE_CLASH_COMPONENT "2025"
+    WriteRegDWORD HKCU "${UNINST_REG_KEY}" "InstalledR25ClashCheck" 0
+  ${EndIf}
+
   ; --- Revit 2026 shared files & modify-remove reconciliation ---
   ${If} ${SectionIsSelected} ${SEC_R26_DOC}
   ${OrIf} ${SectionIsSelected} ${SEC_R26_SCHEM}
+  ${OrIf} ${SectionIsSelected} ${SEC_R26_CLASH}
     DetailPrint "Updating shared AcmvDoc dependencies for Autodesk Revit 2026..."
     !insertmacro INSTALL_SHARED_FILES "2026" "${R26_DIR}"
     WriteRegDWORD HKCU "${UNINST_REG_KEY}" "InstalledR26" 1
@@ -564,6 +615,7 @@ Section -Post
     DetailPrint "Removing unselected Revit 2026 add-in files (if present)..."
     !insertmacro REMOVE_DOC_COMPONENT "2026"
     !insertmacro REMOVE_SCHEM_COMPONENT "2026"
+    !insertmacro REMOVE_CLASH_COMPONENT "2026"
     !insertmacro REMOVE_SHARED_FILES "2026"
     WriteRegDWORD HKCU "${UNINST_REG_KEY}" "InstalledR26" 0
   ${EndIf}
@@ -580,6 +632,13 @@ Section -Post
   ${Else}
     !insertmacro REMOVE_SCHEM_COMPONENT "2026"
     WriteRegDWORD HKCU "${UNINST_REG_KEY}" "InstalledR26Schematic" 0
+  ${EndIf}
+
+  ${If} ${SectionIsSelected} ${SEC_R26_CLASH}
+    WriteRegDWORD HKCU "${UNINST_REG_KEY}" "InstalledR26ClashCheck" 1
+  ${Else}
+    !insertmacro REMOVE_CLASH_COMPONENT "2026"
+    WriteRegDWORD HKCU "${UNINST_REG_KEY}" "InstalledR26ClashCheck" 0
   ${EndIf}
 
   ; Save chosen Revit ribbon tab name as UTF-16LE with BOM in %AppData%\AcmvDoc\tab-name.txt
@@ -600,7 +659,7 @@ Section -Post
   WriteUninstaller "${UNINST_EXE}"
 
   ; Compute installed size in KB (+ shared deps & uninstaller)
-  StrCpy $0 250
+  StrCpy $0 280
   ${If} ${SectionIsSelected} ${SEC_R25_DOC}
     SectionGetSize ${SEC_R25_DOC} $1
     IntOp $0 $0 + $1
@@ -609,12 +668,20 @@ Section -Post
     SectionGetSize ${SEC_R25_SCHEM} $1
     IntOp $0 $0 + $1
   ${EndIf}
+  ${If} ${SectionIsSelected} ${SEC_R25_CLASH}
+    SectionGetSize ${SEC_R25_CLASH} $1
+    IntOp $0 $0 + $1
+  ${EndIf}
   ${If} ${SectionIsSelected} ${SEC_R26_DOC}
     SectionGetSize ${SEC_R26_DOC} $1
     IntOp $0 $0 + $1
   ${EndIf}
   ${If} ${SectionIsSelected} ${SEC_R26_SCHEM}
     SectionGetSize ${SEC_R26_SCHEM} $1
+    IntOp $0 $0 + $1
+  ${EndIf}
+  ${If} ${SectionIsSelected} ${SEC_R26_CLASH}
+    SectionGetSize ${SEC_R26_CLASH} $1
     IntOp $0 $0 + $1
   ${EndIf}
 
@@ -639,9 +706,11 @@ SectionEnd
   !insertmacro MUI_DESCRIPTION_TEXT ${SECGRP_R25} "Add-in components for Autodesk Revit 2025 (%AppData%\Autodesk\Revit\Addins\2025\)."
   !insertmacro MUI_DESCRIPTION_TEXT ${SEC_R25_DOC} "View Template setup, Vector PDF + CP 83 DWG batch export, Drawing Register, and Config Folder commands for Revit 2025."
   !insertmacro MUI_DESCRIPTION_TEXT ${SEC_R25_SCHEM} "MEP Schematic, Electrical SLD, and BMS Schematic generator with pre-check and post-draw count verification for Revit 2025."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_R25_CLASH} "ACMV Clash Check with link alignment pre-check, solid intersection & outer-insulation clearance, ACMV_Clash 3D zoom, local status tracking, and CSV export for Revit 2025."
   !insertmacro MUI_DESCRIPTION_TEXT ${SECGRP_R26} "Add-in components for Autodesk Revit 2026 (%AppData%\Autodesk\Revit\Addins\2026\)."
   !insertmacro MUI_DESCRIPTION_TEXT ${SEC_R26_DOC} "View Template setup, Vector PDF + CP 83 DWG batch export, Drawing Register, and Config Folder commands for Revit 2026."
   !insertmacro MUI_DESCRIPTION_TEXT ${SEC_R26_SCHEM} "MEP Schematic, Electrical SLD, and BMS Schematic generator with pre-check and post-draw count verification for Revit 2026."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_R26_CLASH} "ACMV Clash Check with link alignment pre-check, solid intersection & outer-insulation clearance, ACMV_Clash 3D zoom, local status tracking, and CSV export for Revit 2026."
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
 ;--------------------------------
@@ -659,7 +728,7 @@ Function .onInit
     StrCpy $TabName "${DEFAULT_TAB_NAME}"
   ${EndIf}
 
-  ; 2. Read CLI parameters: /TABNAME=..., /COMPONENTS=doc,schematic|doc|schematic|all, /REVIT=2025,2026|2025|2026|all
+  ; 2. Read CLI parameters: /TABNAME=..., /COMPONENTS=doc,schematic,clash|doc|schematic|clash|all, /REVIT=2025,2026|2025|2026|all
   ${GetParameters} $R0
 
   ClearErrors
@@ -694,12 +763,15 @@ Function .onInit
     SectionSetText ${SECGRP_R26} "Revit 2026 (Detected)"
   ${EndIf}
 
-  ; 4. Detect existing AcmvDoc installation (v0.1.0 upgrade or v0.2.0 modify)
+  ; 4. Detect existing AcmvDoc installation (v0.1.0 upgrade, v0.2.0 upgrade, or v0.3.0 modify)
   StrCpy $ExistingR25Doc "0"
   StrCpy $ExistingR25Schem "0"
+  StrCpy $ExistingR25Clash "0"
   StrCpy $ExistingR26Doc "0"
   StrCpy $ExistingR26Schem "0"
+  StrCpy $ExistingR26Clash "0"
   StrCpy $IsUpgradeFromV01 "0"
+  StrCpy $IsUpgradeFromV02 "0"
   StrCpy $IsModifyMode "0"
 
   ClearErrors
@@ -714,20 +786,30 @@ Function .onInit
   ${If} ${FileExists} "$APPDATA\Autodesk\Revit\Addins\2025\AcmvDoc.Schematic.addin"
     StrCpy $ExistingR25Schem "1"
   ${EndIf}
+  ${If} ${FileExists} "$APPDATA\Autodesk\Revit\Addins\2025\AcmvDoc.ClashCheck.addin"
+    StrCpy $ExistingR25Clash "1"
+  ${EndIf}
   ${If} ${FileExists} "$APPDATA\Autodesk\Revit\Addins\2026\AcmvDoc.addin"
     StrCpy $ExistingR26Doc "1"
   ${EndIf}
   ${If} ${FileExists} "$APPDATA\Autodesk\Revit\Addins\2026\AcmvDoc.Schematic.addin"
     StrCpy $ExistingR26Schem "1"
   ${EndIf}
+  ${If} ${FileExists} "$APPDATA\Autodesk\Revit\Addins\2026\AcmvDoc.ClashCheck.addin"
+    StrCpy $ExistingR26Clash "1"
+  ${EndIf}
 
-  ; Check if upgrading from v0.1.0
+  ; Classify existing install: upgrade from v0.1.0, upgrade from v0.2.0, or modify v0.3.0
   ${If} $PrevDisplayVersion == "0.1.0"
     StrCpy $IsUpgradeFromV01 "1"
+  ${ElseIf} $PrevDisplayVersion == "0.2.0"
+    StrCpy $IsUpgradeFromV02 "1"
   ${ElseIf} $ExistingR25Doc == "1"
   ${OrIf} $ExistingR25Schem == "1"
+  ${OrIf} $ExistingR25Clash == "1"
   ${OrIf} $ExistingR26Doc == "1"
   ${OrIf} $ExistingR26Schem == "1"
+  ${OrIf} $ExistingR26Clash == "1"
     StrCpy $IsModifyMode "1"
   ${EndIf}
 
@@ -735,25 +817,47 @@ Function .onInit
   ${If} $ExistingR25Doc == "1"
     ${If} $IsUpgradeFromV01 == "1"
       SectionSetText ${SEC_R25_DOC} "Documentation & Export (Installed v0.1.0 - Upgrade)"
+    ${ElseIf} $IsUpgradeFromV02 == "1"
+      SectionSetText ${SEC_R25_DOC} "Documentation & Export (Installed v0.2.0 - Upgrade)"
     ${Else}
       SectionSetText ${SEC_R25_DOC} "Documentation & Export (Installed)"
     ${EndIf}
   ${EndIf}
   ${If} $ExistingR25Schem == "1"
-    SectionSetText ${SEC_R25_SCHEM} "Schematic (Installed)"
+    ${If} $IsUpgradeFromV02 == "1"
+      SectionSetText ${SEC_R25_SCHEM} "Schematic (Installed v0.2.0 - Upgrade)"
+    ${Else}
+      SectionSetText ${SEC_R25_SCHEM} "Schematic (Installed)"
+    ${EndIf}
   ${EndIf}
+  ${If} $ExistingR25Clash == "1"
+    SectionSetText ${SEC_R25_CLASH} "Clash Check (Installed)"
+  ${EndIf}
+
   ${If} $ExistingR26Doc == "1"
     ${If} $IsUpgradeFromV01 == "1"
       SectionSetText ${SEC_R26_DOC} "Documentation & Export (Installed v0.1.0 - Upgrade)"
+    ${ElseIf} $IsUpgradeFromV02 == "1"
+      SectionSetText ${SEC_R26_DOC} "Documentation & Export (Installed v0.2.0 - Upgrade)"
     ${Else}
       SectionSetText ${SEC_R26_DOC} "Documentation & Export (Installed)"
     ${EndIf}
   ${EndIf}
   ${If} $ExistingR26Schem == "1"
-    SectionSetText ${SEC_R26_SCHEM} "Schematic (Installed)"
+    ${If} $IsUpgradeFromV02 == "1"
+      SectionSetText ${SEC_R26_SCHEM} "Schematic (Installed v0.2.0 - Upgrade)"
+    ${Else}
+      SectionSetText ${SEC_R26_SCHEM} "Schematic (Installed)"
+    ${EndIf}
+  ${EndIf}
+  ${If} $ExistingR26Clash == "1"
+    SectionSetText ${SEC_R26_CLASH} "Clash Check (Installed)"
   ${EndIf}
 
-  ; 5. Determine initial component selection (Modify -> preserve current selection; Upgrade/Fresh -> default both for detected versions)
+  ; 5. Determine initial component selection:
+  ;    - Modify (v0.3.0): preserve exact current component selection
+  ;    - Upgrade from v0.2.0: preserve previously chosen Doc/Schematic + default-select new Clash Check for active Revit version(s)
+  ;    - Upgrade from v0.1.0 or Fresh install: default-select all three components for detected/previously-installed Revit version(s)
   ${If} $IsModifyMode == "1"
     ${If} $ExistingR25Doc == "1"
       !insertmacro SelectSection ${SEC_R25_DOC}
@@ -765,6 +869,11 @@ Function .onInit
     ${Else}
       !insertmacro UnselectSection ${SEC_R25_SCHEM}
     ${EndIf}
+    ${If} $ExistingR25Clash == "1"
+      !insertmacro SelectSection ${SEC_R25_CLASH}
+    ${Else}
+      !insertmacro UnselectSection ${SEC_R25_CLASH}
+    ${EndIf}
     ${If} $ExistingR26Doc == "1"
       !insertmacro SelectSection ${SEC_R26_DOC}
     ${Else}
@@ -775,8 +884,50 @@ Function .onInit
     ${Else}
       !insertmacro UnselectSection ${SEC_R26_SCHEM}
     ${EndIf}
+    ${If} $ExistingR26Clash == "1"
+      !insertmacro SelectSection ${SEC_R26_CLASH}
+    ${Else}
+      !insertmacro UnselectSection ${SEC_R26_CLASH}
+    ${EndIf}
+  ${ElseIf} $IsUpgradeFromV02 == "1"
+    ; Upgrade from v0.2.0: keep existing Doc/Schematic choices and add Clash Check for active Revit years
+    ${If} $ExistingR25Doc == "1"
+      !insertmacro SelectSection ${SEC_R25_DOC}
+    ${Else}
+      !insertmacro UnselectSection ${SEC_R25_DOC}
+    ${EndIf}
+    ${If} $ExistingR25Schem == "1"
+      !insertmacro SelectSection ${SEC_R25_SCHEM}
+    ${Else}
+      !insertmacro UnselectSection ${SEC_R25_SCHEM}
+    ${EndIf}
+    ${If} $ExistingR25Doc == "1"
+    ${OrIf} $ExistingR25Schem == "1"
+    ${OrIf} $HasRevit2025 == "1"
+      !insertmacro SelectSection ${SEC_R25_CLASH}
+    ${Else}
+      !insertmacro UnselectSection ${SEC_R25_CLASH}
+    ${EndIf}
+
+    ${If} $ExistingR26Doc == "1"
+      !insertmacro SelectSection ${SEC_R26_DOC}
+    ${Else}
+      !insertmacro UnselectSection ${SEC_R26_DOC}
+    ${EndIf}
+    ${If} $ExistingR26Schem == "1"
+      !insertmacro SelectSection ${SEC_R26_SCHEM}
+    ${Else}
+      !insertmacro UnselectSection ${SEC_R26_SCHEM}
+    ${EndIf}
+    ${If} $ExistingR26Doc == "1"
+    ${OrIf} $ExistingR26Schem == "1"
+    ${OrIf} $HasRevit2026 == "1"
+      !insertmacro SelectSection ${SEC_R26_CLASH}
+    ${Else}
+      !insertmacro UnselectSection ${SEC_R26_CLASH}
+    ${EndIf}
   ${Else}
-    ; Fresh install or upgrade from v0.1.0: default both components for detected/previously-installed Revit version(s)
+    ; Fresh install or upgrade from v0.1.0: default all three components for detected/previously-installed Revit version(s)
     StrCpy $WantR25 "0"
     StrCpy $WantR26 "0"
     ${If} $HasRevit2025 == "1"
@@ -796,17 +947,21 @@ Function .onInit
     ${If} $WantR25 == "1"
       !insertmacro SelectSection ${SEC_R25_DOC}
       !insertmacro SelectSection ${SEC_R25_SCHEM}
+      !insertmacro SelectSection ${SEC_R25_CLASH}
     ${Else}
       !insertmacro UnselectSection ${SEC_R25_DOC}
       !insertmacro UnselectSection ${SEC_R25_SCHEM}
+      !insertmacro UnselectSection ${SEC_R25_CLASH}
     ${EndIf}
 
     ${If} $WantR26 == "1"
       !insertmacro SelectSection ${SEC_R26_DOC}
       !insertmacro SelectSection ${SEC_R26_SCHEM}
+      !insertmacro SelectSection ${SEC_R26_CLASH}
     ${Else}
       !insertmacro UnselectSection ${SEC_R26_DOC}
       !insertmacro UnselectSection ${SEC_R26_SCHEM}
+      !insertmacro UnselectSection ${SEC_R26_CLASH}
     ${EndIf}
   ${EndIf}
 
@@ -834,17 +989,21 @@ Function .onInit
     ${If} $WantR25 == "0"
       !insertmacro UnselectSection ${SEC_R25_DOC}
       !insertmacro UnselectSection ${SEC_R25_SCHEM}
+      !insertmacro UnselectSection ${SEC_R25_CLASH}
     ${Else}
       !insertmacro SelectSection ${SEC_R25_DOC}
       !insertmacro SelectSection ${SEC_R25_SCHEM}
+      !insertmacro SelectSection ${SEC_R25_CLASH}
     ${EndIf}
 
     ${If} $WantR26 == "0"
       !insertmacro UnselectSection ${SEC_R26_DOC}
       !insertmacro UnselectSection ${SEC_R26_SCHEM}
+      !insertmacro UnselectSection ${SEC_R26_CLASH}
     ${Else}
       !insertmacro SelectSection ${SEC_R26_DOC}
       !insertmacro SelectSection ${SEC_R26_SCHEM}
+      !insertmacro SelectSection ${SEC_R26_CLASH}
     ${EndIf}
   ${EndIf}
 
@@ -853,10 +1012,12 @@ Function .onInit
   ${IfNot} ${Errors}
     StrCpy $WantDoc "0"
     StrCpy $WantSchem "0"
+    StrCpy $WantClash "0"
     ${StrStr} $R2 $R1 "all"
     ${If} $R2 != ""
       StrCpy $WantDoc "1"
       StrCpy $WantSchem "1"
+      StrCpy $WantClash "1"
     ${Else}
       ${StrStr} $R2 $R1 "doc"
       ${If} $R2 != ""
@@ -866,11 +1027,16 @@ Function .onInit
       ${If} $R2 != ""
         StrCpy $WantSchem "1"
       ${EndIf}
+      ${StrStr} $R2 $R1 "clash"
+      ${If} $R2 != ""
+        StrCpy $WantClash "1"
+      ${EndIf}
     ${EndIf}
 
     ; Apply component mask to whichever Revit versions are active
     ${If} ${SectionIsSelected} ${SEC_R25_DOC}
     ${OrIf} ${SectionIsSelected} ${SEC_R25_SCHEM}
+    ${OrIf} ${SectionIsSelected} ${SEC_R25_CLASH}
       ${If} $WantDoc == "1"
         !insertmacro SelectSection ${SEC_R25_DOC}
       ${Else}
@@ -881,10 +1047,16 @@ Function .onInit
       ${Else}
         !insertmacro UnselectSection ${SEC_R25_SCHEM}
       ${EndIf}
+      ${If} $WantClash == "1"
+        !insertmacro SelectSection ${SEC_R25_CLASH}
+      ${Else}
+        !insertmacro UnselectSection ${SEC_R25_CLASH}
+      ${EndIf}
     ${EndIf}
 
     ${If} ${SectionIsSelected} ${SEC_R26_DOC}
     ${OrIf} ${SectionIsSelected} ${SEC_R26_SCHEM}
+    ${OrIf} ${SectionIsSelected} ${SEC_R26_CLASH}
       ${If} $WantDoc == "1"
         !insertmacro SelectSection ${SEC_R26_DOC}
       ${Else}
@@ -895,6 +1067,11 @@ Function .onInit
       ${Else}
         !insertmacro UnselectSection ${SEC_R26_SCHEM}
       ${EndIf}
+      ${If} $WantClash == "1"
+        !insertmacro SelectSection ${SEC_R26_CLASH}
+      ${Else}
+        !insertmacro UnselectSection ${SEC_R26_CLASH}
+      ${EndIf}
     ${EndIf}
   ${EndIf}
 
@@ -902,8 +1079,10 @@ Function .onInit
   ${If} ${Silent}
     ${IfNot} ${SectionIsSelected} ${SEC_R25_DOC}
     ${AndIfNot} ${SectionIsSelected} ${SEC_R25_SCHEM}
+    ${AndIfNot} ${SectionIsSelected} ${SEC_R25_CLASH}
     ${AndIfNot} ${SectionIsSelected} ${SEC_R26_DOC}
     ${AndIfNot} ${SectionIsSelected} ${SEC_R26_SCHEM}
+    ${AndIfNot} ${SectionIsSelected} ${SEC_R26_CLASH}
       SetErrorLevel 2
       Abort
     ${EndIf}
@@ -913,9 +1092,11 @@ FunctionEnd
 Function ComponentsPageLeave
   ${IfNot} ${SectionIsSelected} ${SEC_R25_DOC}
   ${AndIfNot} ${SectionIsSelected} ${SEC_R25_SCHEM}
+  ${AndIfNot} ${SectionIsSelected} ${SEC_R25_CLASH}
   ${AndIfNot} ${SectionIsSelected} ${SEC_R26_DOC}
   ${AndIfNot} ${SectionIsSelected} ${SEC_R26_SCHEM}
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Please select at least one component ('Documentation & Export' or 'Schematic') for Revit 2025 or Revit 2026."
+  ${AndIfNot} ${SectionIsSelected} ${SEC_R26_CLASH}
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Please select at least one component ('Documentation & Export', 'Schematic', or 'Clash Check') for Revit 2025 or Revit 2026."
     Abort
   ${EndIf}
   Call CheckRevitNotRunning
@@ -937,16 +1118,18 @@ FunctionEnd
 Section "Uninstall"
   SetShellVarContext current
 
-  ; Remove Revit 2025 installed add-in files (if installed under v0.1.0 or v0.2.0)
+  ; Remove Revit 2025 installed add-in files (if installed under v0.1.0, v0.2.0, or v0.3.0)
   DetailPrint "Removing AcmvDoc files for Autodesk Revit 2025 (if present)..."
   !insertmacro REMOVE_DOC_COMPONENT "2025"
   !insertmacro REMOVE_SCHEM_COMPONENT "2025"
+  !insertmacro REMOVE_CLASH_COMPONENT "2025"
   !insertmacro REMOVE_SHARED_FILES "2025"
 
-  ; Remove Revit 2026 installed add-in files (if installed under v0.1.0 or v0.2.0)
+  ; Remove Revit 2026 installed add-in files (if installed under v0.1.0, v0.2.0, or v0.3.0)
   DetailPrint "Removing AcmvDoc files for Autodesk Revit 2026 (if present)..."
   !insertmacro REMOVE_DOC_COMPONENT "2026"
   !insertmacro REMOVE_SCHEM_COMPONENT "2026"
+  !insertmacro REMOVE_CLASH_COMPONENT "2026"
   !insertmacro REMOVE_SHARED_FILES "2026"
 
   ; Never touch %AppData%\AcmvDoc\ (user config, custom symbols & tab-name.txt are preserved)
