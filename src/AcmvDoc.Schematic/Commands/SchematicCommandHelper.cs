@@ -18,20 +18,6 @@ namespace AcmvDoc.Schematic.Commands;
 /// </summary>
 internal static class SchematicCommandHelper
 {
-    public static string ResolveExportDirectory(Document document, string? rootSubfolder)
-    {
-        var modelDir = !string.IsNullOrWhiteSpace(document.PathName)
-            ? Path.GetDirectoryName(document.PathName)
-            : null;
-
-        if (string.IsNullOrWhiteSpace(modelDir) || !Directory.Exists(modelDir))
-            modelDir = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-
-        var dir = Path.Combine(modelDir, string.IsNullOrWhiteSpace(rootSubfolder) ? "ACMV_Export" : rootSubfolder);
-        Directory.CreateDirectory(dir);
-        return dir;
-    }
-
     public static void SelectAndZoomElement(UIDocument uiDoc, long elementIdValue)
     {
         if (elementIdValue <= 0)
@@ -98,6 +84,7 @@ internal static class SchematicCommandHelper
         string? coordinationDisclaimer,
         string checkCsvPath,
         string? diagnosticsCsvPath,
+        string exportFolderNote,
         ref string message)
     {
         if (graph.IsEmpty)
@@ -151,6 +138,8 @@ internal static class SchematicCommandHelper
             summary.AppendLine($"Note stamped on view: {coordinationDisclaimer}");
 
         summary.AppendLine($"Config: {configPath}");
+        if (exportFolderNote.Length > 0)
+            summary.AppendLine(exportFolderNote);
         if (!string.IsNullOrWhiteSpace(checkCsvPath))
             summary.AppendLine($"Pre-Check CSV: {checkCsvPath}");
         if (!string.IsNullOrWhiteSpace(diagnosticsCsvPath))

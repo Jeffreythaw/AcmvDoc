@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Opens every dialog with sample data on Windows (or Wine), without Revit, and fails if any text is cut or a button is out of reach. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>12.0</LangVersion>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/AcmvDoc.Core/AcmvDoc.Core.csproj" />
+    <Compile Include="../../src/AcmvDoc.Schematic/UI/*.cs;../../src/AcmvDoc.ClashCheck/UI/*.cs;../../src/AcmvDoc.ModelCheck/UI/*.cs" LinkBase="UI" />
+    <Compile Include="../../src/Shared/ScaledDialog.cs;../../src/Shared/Ui.cs" LinkBase="Shared" />
+  </ItemGroup>
+</Project>

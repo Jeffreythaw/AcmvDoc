@@ -3,7 +3,9 @@ using System.Windows.Forms;
 using Autodesk.Revit.Attributes;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
+using AcmvDoc.Commands;
 using AcmvDoc.Core.Config;
+using AcmvDoc.Core.Export;
 using AcmvDoc.Core.Schematic;
 using AcmvDoc.Schematic.Services;
 using AcmvDoc.Schematic.UI;
@@ -12,9 +14,11 @@ using RevitTaskDialog = Autodesk.Revit.UI.TaskDialog;
 namespace AcmvDoc.Schematic.Commands;
 
 [Transaction(TransactionMode.Manual)]
-public sealed class GenerateBmsSchematicCommand : IExternalCommand
+public sealed class GenerateBmsSchematicCommand : SafeCommand
 {
-    public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
+    protected override string Title => "ACMV - BMS Schematic";
+
+    protected override Result Run(ExternalCommandData commandData, ref string message, ElementSet elements)
     {
         var uiDoc = commandData.Application.ActiveUIDocument;
         if (uiDoc is null)
@@ -35,7 +39,7 @@ public sealed class GenerateBmsSchematicCommand : IExternalCommand
         }
 
         var config = loadResult.Config;
-        var exportDir = SchematicCommandHelper.ResolveExportDirectory(doc, config.Output.OutputRootSubfolder);
+        var exportDir = ExportFolder.Resolve(doc.PathName, config.Output.OutputRootSubfolder);
 
         // 1. Collect model control/data/comm circuits AND selectable equipment BEFORE any Transaction
         var circuits = BmsModelExtractor.ListControlAndDataCircuits(doc);
@@ -54,7 +58,7 @@ public sealed class GenerateBmsSchematicCommand : IExternalCommand
         string csvPath;
         string targetViewName;
 
-        using (var dialog = new BmsSelectionDialog(circuits, equipment, exportDir))
+        using (var dialog = new BmsSelectionDialog(circuits, equipment, exportDir.FolderPath))
         {
             if (dialog.ShowDialog() != DialogResult.OK)
                 return Result.Cancelled;
@@ -99,7 +103,7 @@ public sealed class GenerateBmsSchematicCommand : IExternalCommand
             uiDoc,
             build.PreCheck,
             "BMS Schematic",
-            exportDir,
+            exportDir.FolderPath,
             "BMS_Schematic");
 
         if (!proceed)
@@ -118,6 +122,7 @@ public sealed class GenerateBmsSchematicCommand : IExternalCommand
             coordinationDisclaimer: SchematicClassifier.CoordinationDisclaimerText,
             checkCsvPath,
             diagnosticsCsvPath: null,
+            exportDir.Note,
             ref message);
     }
 }

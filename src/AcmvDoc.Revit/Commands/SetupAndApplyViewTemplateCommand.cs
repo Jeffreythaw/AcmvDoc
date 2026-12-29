@@ -2,14 +2,17 @@ using System.Text;
 using Autodesk.Revit.Attributes;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
+using AcmvDoc.Commands;
 using AcmvDoc.Revit.Services;
 
 namespace AcmvDoc.Revit.Commands;
 
 [Transaction(TransactionMode.Manual)]
-public sealed class SetupAndApplyViewTemplateCommand : IExternalCommand
+public sealed class SetupAndApplyViewTemplateCommand : SafeCommand
 {
-    public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
+    protected override string Title => "ACMV - View Template";
+
+    protected override Result Run(ExternalCommandData commandData, ref string message, ElementSet elements)
     {
         var uiDoc = commandData.Application.ActiveUIDocument;
         if (uiDoc is null)

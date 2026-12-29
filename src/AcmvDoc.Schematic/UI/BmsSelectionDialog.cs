@@ -1,5 +1,7 @@
 using System.Drawing;
 using System.Windows.Forms;
+using AcmvDoc.Dialogs;
+using AcmvDoc.Core.Export;
 using AcmvDoc.Core.Schematic;
 using WinFormsColor = System.Drawing.Color;
 
@@ -11,7 +13,7 @@ namespace AcmvDoc.Schematic.UI;
 /// - Select equipment (AHU, FCU, pump, fan, chiller) and auto-export the BMS points CSV template.
 /// - Load a user-filled BMS points CSV (AI / AO / DI / DO); never fabricates unlisted points.
 /// </summary>
-public sealed class BmsSelectionDialog : System.Windows.Forms.Form
+public sealed class BmsSelectionDialog : ScaledDialog
 {
     private readonly IReadOnlyList<BmsControlCircuitSnapshot> _circuits;
     private readonly IReadOnlyList<BmsEquipmentItem> _equipment;
@@ -30,40 +32,14 @@ public sealed class BmsSelectionDialog : System.Windows.Forms.Form
         IReadOnlyList<BmsEquipmentItem> equipment,
         string defaultExportDir,
         string defaultViewName = "ACMV_BMS_Schematic")
+        : base("ACMV - Generate BMS Schematic", new Size(720, 640), new Size(440, 440))
     {
         ArgumentNullException.ThrowIfNull(circuits);
         ArgumentNullException.ThrowIfNull(equipment);
         _circuits = circuits;
         _equipment = equipment;
 
-        Text = "ACMV - Generate BMS Schematic";
-        Width = 640;
-        Height = 560;
-        StartPosition = FormStartPosition.CenterScreen;
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = false;
-        MinimizeBox = false;
-        AutoScaleMode = AutoScaleMode.Dpi;
-        Font = new Font("Segoe UI", 9.0f);
-        BackColor = WinFormsColor.White;
-
-        var lblCircuits = new Label
-        {
-            Text = $"1. Model Control / Data / Communication Circuits ({_circuits.Count} found):",
-            Left = 16,
-            Top = 12,
-            Width = 592,
-            Height = 20
-        };
-
-        _circuitList = new CheckedListBox
-        {
-            Left = 16,
-            Top = 34,
-            Width = 592,
-            Height = 110,
-            CheckOnClick = true
-        };
+        _circuitList = Ui.CheckedList();
         foreach (var c in _circuits)
         {
             var ctrl = SchematicClassifier.NormalizeTagOrTbc(c.ControllerMark);
@@ -71,43 +47,15 @@ public sealed class BmsSelectionDialog : System.Windows.Forms.Form
             _circuitList.Items.Add($"[{c.SystemTypeName}] {ctrl} - Ckt {ckt} ({c.ConnectedDevices.Count} device(s))", isChecked: true);
         }
 
-        var lblEq = new Label
-        {
-            Text = $"2. Select Equipment for BMS Points CSV Template / Mapping ({_equipment.Count} found):",
-            Left = 16,
-            Top = 152,
-            Width = 592,
-            Height = 20
-        };
-
-        _equipmentList = new CheckedListBox
-        {
-            Left = 16,
-            Top = 174,
-            Width = 592,
-            Height = 148,
-            CheckOnClick = true
-        };
+        _equipmentList = Ui.CheckedList();
         foreach (var eq in _equipment)
         {
             _equipmentList.Items.Add($"{eq.Mark} | {eq.FamilyAndType} ({eq.LevelName})", isChecked: true);
         }
 
-        _csvPathBox = new System.Windows.Forms.TextBox
-        {
-            Left = 16,
-            Top = 390,
-            Width = 496
-        };
+        _csvPathBox = new System.Windows.Forms.TextBox();
 
-        var btnExportTemplate = new Button
-        {
-            Text = "Export BMS Points CSV Template...",
-            Left = 16,
-            Top = 330,
-            Width = 230,
-            Height = 28
-        };
+        var btnExportTemplate = Ui.Button("Export BMS Points CSV Template...");
         btnExportTemplate.Click += (_, _) =>
         {
             var chosen = GetCheckedEquipment();
@@ -121,13 +69,21 @@ public sealed class BmsSelectionDialog : System.Windows.Forms.Form
             {
                 Title = "Save BMS Points CSV Template",
                 Filter = "CSV files (*.csv)|*.csv",
-                InitialDirectory = Directory.Exists(defaultExportDir) ? defaultExportDir : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                InitialDirectory = ExportFolder.NearestExisting(defaultExportDir) ?? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
                 FileName = $"BMS_Points_Template_{DateTimeOffset.Now.ToOffset(TimeSpan.FromHours(8)):yyyyMMdd}.csv"
             };
 
             if (sfd.ShowDialog(this) == DialogResult.OK)
             {
-                BmsSchematicBuilder.WritePointsTemplateCsv(sfd.FileName, chosen);
+                try
+                {
+                    BmsSchematicBuilder.WritePointsTemplateCsv(sfd.FileName, chosen);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    MessageBox.Show(this, $"Could not save the template:\n{ex.Message}", "ACMV - BMS Template", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
                 _csvPathBox.Text = sfd.FileName;
                 MessageBox.Show(
                     this,
@@ -138,54 +94,23 @@ public sealed class BmsSelectionDialog : System.Windows.Forms.Form
             }
         };
 
-        var lblCsv = new Label
-        {
-            Text = "3. Filled BMS Points CSV (optional if drawing model control/data circuits only):",
-            Left = 16,
-            Top = 368,
-            Width = 592,
-            Height = 20
-        };
-
-        var btnBrowse = new Button
-        {
-            Text = "Browse...",
-            Left = 520,
-            Top = 388,
-            Width = 88,
-            Height = 26
-        };
+        var btnBrowse = Ui.Button("Browse...");
         btnBrowse.Click += (_, _) =>
         {
             using var ofd = new OpenFileDialog
             {
                 Title = "Select Filled BMS Points CSV",
                 Filter = "CSV files (*.csv)|*.csv|All files (*.*)|*.*",
-                InitialDirectory = Directory.Exists(defaultExportDir) ? defaultExportDir : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)
+                InitialDirectory = ExportFolder.NearestExisting(defaultExportDir) ?? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)
             };
 
             if (ofd.ShowDialog(this) == DialogResult.OK)
                 _csvPathBox.Text = ofd.FileName;
         };
 
-        var lblView = new Label
-        {
-            Text = "Target Drafting View name (existing view updated in place, preserving user annotations):",
-            Left = 16,
-            Top = 426,
-            Width = 592,
-            Height = 20
-        };
+        _viewNameBox = new System.Windows.Forms.TextBox { Text = defaultViewName };
 
-        _viewNameBox = new System.Windows.Forms.TextBox
-        {
-            Left = 16,
-            Top = 448,
-            Width = 592,
-            Text = defaultViewName
-        };
-
-        var btnOk = new Button { Text = "Run Pre-Check", Left = 376, Top = 484, Width = 136, Height = 30 };
+        var btnOk = Ui.Button("Run Pre-Check");
         btnOk.Click += (_, _) =>
         {
             var pickedCircuits = new List<BmsControlCircuitSnapshot>();
@@ -212,11 +137,22 @@ public sealed class BmsSelectionDialog : System.Windows.Forms.Form
             Close();
         };
 
-        var btnCancel = new Button { Text = "Cancel", Left = 520, Top = 484, Width = 88, Height = 30, DialogResult = DialogResult.Cancel };
-
+        var btnCancel = Ui.CancelButton();
         AcceptButton = btnOk;
         CancelButton = btnCancel;
-        Controls.AddRange([lblCircuits, _circuitList, lblEq, _equipmentList, btnExportTemplate, lblCsv, _csvPathBox, btnBrowse, lblView, _viewNameBox, btnOk, btnCancel]);
+
+        SetContent(
+            Ui.Rows(
+                (Ui.Text($"1. Model Control / Data / Communication Circuits ({_circuits.Count} found):"), 0),
+                (_circuitList, 40),
+                (Ui.Text($"2. Select Equipment for BMS Points CSV Template / Mapping ({_equipment.Count} found):"), 0),
+                (_equipmentList, 60),
+                (Ui.Line((btnExportTemplate, 0)), 0),
+                (Ui.Text("3. Filled BMS Points CSV (optional if drawing model control/data circuits only):"), 0),
+                (Ui.Line((_csvPathBox, 100), (btnBrowse, 0)), 0),
+                (Ui.Text("Target Drafting View name (existing view updated in place, preserving user annotations):"), 0),
+                (_viewNameBox, 0)),
+            Ui.Footer([], [btnOk, btnCancel]));
     }
 
     private List<BmsEquipmentItem> GetCheckedEquipment()

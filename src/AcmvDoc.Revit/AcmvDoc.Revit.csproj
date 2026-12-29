@@ -70,5 +70,6 @@
 
   <ItemGroup>
     <Compile Include="../Shared/UpdateRibbon.cs" Link="Shared/UpdateRibbon.cs" />
+    <Compile Include="../Shared/SafeCommand.cs" Link="Shared/SafeCommand.cs" />
   </ItemGroup>
 </Project>

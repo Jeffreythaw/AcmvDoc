@@ -2,14 +2,17 @@ using System.Diagnostics;
 using Autodesk.Revit.Attributes;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
+using AcmvDoc.Commands;
 using AcmvDoc.Revit.Services;
 
 namespace AcmvDoc.Revit.Commands;
 
 [Transaction(TransactionMode.ReadOnly)]
-public sealed class OpenConfigFolderCommand : IExternalCommand
+public sealed class OpenConfigFolderCommand : SafeCommand
 {
-    public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
+    protected override string Title => "ACMV - Config";
+
+    protected override Result Run(ExternalCommandData commandData, ref string message, ElementSet elements)
     {
         var configPath = ConfigPathResolver.EnsureConfigInitialized();
         var configDir = Path.GetDirectoryName(configPath) ?? ConfigPathResolver.GetUserConfigDirectory();

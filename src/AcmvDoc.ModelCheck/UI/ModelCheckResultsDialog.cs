@@ -1,7 +1,9 @@
 using System.Drawing;
 using System.Globalization;
 using System.Windows.Forms;
+using AcmvDoc.Dialogs;
 using AcmvDoc.Core.ClashCheck;
+using AcmvDoc.Core.Export;
 using AcmvDoc.Core.ModelCheck;
 using WinFormsColor = System.Drawing.Color;
 
@@ -14,7 +16,7 @@ namespace AcmvDoc.ModelCheck.UI;
 /// - Local review status workflow (New / Reviewed / Accepted; mandatory reason for Accepted)
 /// - Formula-safe CSV export; every button catches errors, shows a message, and keeps the window open.
 /// </summary>
-public sealed class ModelCheckResultsDialog : System.Windows.Forms.Form
+public sealed class ModelCheckResultsDialog : ScaledDialog
 {
     private readonly ModelCheckReport _report;
     private readonly ModelCheckStatusStore _statusStore;
@@ -31,6 +33,7 @@ public sealed class ModelCheckResultsDialog : System.Windows.Forms.Form
     private readonly ListView _lvNotChecked;
     private readonly ComboBox _cboFilterRule;
     private readonly ComboBox _cboFilterSeverity;
+    private readonly CheckBox _chkNewOnly;
     private readonly ComboBox _cboStatus;
     private readonly TextBox _txtReason;
 
@@ -42,6 +45,7 @@ public sealed class ModelCheckResultsDialog : System.Windows.Forms.Form
         Action<ModelCheckFinding> onSelectFinding,
         Action<BoundingBoxMm> onZoomInCheckView,
         Action<ModelCheckStatusStore> onSaveStatusStore)
+        : base("ACMV Model Check - Results (Report Only)", new Size(1220, 760), new Size(660, 390))
     {
         ArgumentNullException.ThrowIfNull(report);
         ArgumentNullException.ThrowIfNull(statusStore);
@@ -55,92 +59,61 @@ public sealed class ModelCheckResultsDialog : System.Windows.Forms.Form
         _onSaveStatusStore = onSaveStatusStore;
         _findingsMutable = report.Findings.ToList();
 
-        Text = "ACMV Model Check - Results (Report Only)";
-        Width = 1180;
-        Height = 720;
-        MinimumSize = new Size(980, 600);
-        StartPosition = FormStartPosition.CenterScreen;
-        FormBorderStyle = FormBorderStyle.Sizable;
-        AutoScaleMode = AutoScaleMode.Dpi;
-        Font = new Font("Segoe UI", 9.0f);
-        BackColor = WinFormsColor.White;
-
         var cov = report.Coverage;
-        var pnlSummary = BuildSummaryBanner(cov);
 
-        var lblRuleFilter = new Label { Text = "Rule:", Left = 12, Top = 104, Width = 38 };
-        _cboFilterRule = new ComboBox { Left = 52, Top = 100, Width = 170, DropDownStyle = ComboBoxStyle.DropDownList };
-        _cboFilterRule.Items.Add("All Rules");
-        foreach (var r in ModelCheckRuleCatalog.AllRules)
-            _cboFilterRule.Items.Add(r.Code);
-        _cboFilterRule.SelectedIndex = 0;
+        _cboFilterRule = Ui.Choice(170, ["All Rules", .. ModelCheckRuleCatalog.AllRules.Select(r => r.Code)]);
         _cboFilterRule.SelectedIndexChanged += (_, _) => PopulateFindings();
-
-        var lblSevFilter = new Label { Text = "Severity / Status:", Left = 236, Top = 104, Width = 102 };
-        _cboFilterSeverity = new ComboBox { Left = 340, Top = 100, Width = 140, DropDownStyle = ComboBoxStyle.DropDownList };
-        _cboFilterSeverity.Items.AddRange(["All", "Error", "Warning", "Uncertain", "New Only"]);
-        _cboFilterSeverity.SelectedIndex = 0;
+        _cboFilterSeverity = Ui.Choice(140, "All", "Error", "Warning", "Uncertain");
         _cboFilterSeverity.SelectedIndexChanged += (_, _) => PopulateFindings();
+        _chkNewOnly = Ui.Check("New only", false);
+        _chkNewOnly.CheckedChanged += (_, _) => PopulateFindings();
 
-        var tabs = new TabControl
-        {
-            Left = 12, Top = 132, Width = 1140, Height = 426,
-            Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right
-        };
-
+        var tabs = new TabControl();
         var tabCoverage = new TabPage($"Rule Coverage ({cov.CheckedRulesCount}/{cov.EnabledRulesCount} checked)");
-        _lvCoverage = CreateListView(("Rule", 90), ("Name", 210), ("Status", 92), ("In Scope", 68), ("Checked", 68), ("Not Checked", 84), ("Errors", 60), ("Warnings", 68), ("Uncertain", 70), ("Reasons / Notes", 310));
+        _lvCoverage = Ui.Table(("Rule", 90), ("Name", 210), ("Status", 92), ("In Scope", 68), ("Checked", 68), ("Not Checked", 84), ("Errors", 60), ("Warnings", 68), ("Uncertain", 70), ("Reasons / Notes", 310));
         tabCoverage.Controls.Add(_lvCoverage);
 
         var tabFindings = new TabPage($"Findings ({_findingsMutable.Count})");
-        _lvFindings = CreateListView(("Group", 72), ("Rule", 82), ("Severity", 74), ("Status", 72), ("Model", 96), ("ElementId", 82), ("Level", 72), ("Family & Type", 170), ("Measured", 130), ("Message", 250), ("Reviewer / Reason", 140));
+        _lvFindings = Ui.Table(("Group", 72), ("Rule", 82), ("Severity", 74), ("Status", 72), ("Model", 96), ("ElementId", 82), ("Level", 72), ("Family & Type", 170), ("Measured", 130), ("Message", 250), ("Reviewer / Reason", 140));
         _lvFindings.ItemActivate += (_, _) => ZoomSelectedFinding();
         _lvFindings.SelectedIndexChanged += (_, _) => SyncStatusEditor();
         tabFindings.Controls.Add(_lvFindings);
 
         var tabGroups = new TabPage($"Groups by Rule + Type ({report.Groups.Count})");
-        _lvGroups = CreateListView(("Group", 80), ("Rule", 96), ("Category", 150), ("Family & Type", 280), ("Worst Severity", 100), ("Count", 70));
+        _lvGroups = Ui.Table(("Group", 80), ("Rule", 96), ("Category", 150), ("Family & Type", 280), ("Worst Severity", 100), ("Count", 70));
         tabGroups.Controls.Add(_lvGroups);
 
         var tabNotChecked = new TabPage($"Not Checked ({report.NotCheckedItems.Count})");
-        _lvNotChecked = CreateListView(("Reason", 145), ("Rule", 90), ("Model", 160), ("ElementId", 85), ("Category", 125), ("Details", 510));
+        _lvNotChecked = Ui.Table(("Reason", 145), ("Rule", 90), ("Model", 160), ("ElementId", 85), ("Category", 125), ("Details", 510));
         tabNotChecked.Controls.Add(_lvNotChecked);
 
         tabs.TabPages.AddRange([tabCoverage, tabFindings, tabGroups, tabNotChecked]);
 
-        var grpStatus = new GroupBox
-        {
-            Text = "Selected Finding Status (stored locally in ProjectInformation Extensible Storage; Reason mandatory for Accepted)",
-            Left = 12, Top = 564, Width = 1140, Height = 62,
-            Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right
-        };
+        _cboStatus = Ui.Choice(110, "New", "Reviewed", "Accepted");
+        _txtReason = new TextBox();
+        var statusGroup = Ui.Group(
+            "Selected finding status (saved in this Revit project; a reason is required for Accepted)",
+            Ui.Line(
+                (Ui.Text("Status:"), 0),
+                (_cboStatus, 0),
+                (Ui.Text("Reason:"), 0),
+                (_txtReason, 100),
+                (Ui.Button("Save Status", SaveSelectedStatus), 0),
+                (Ui.Text($"User: {_currentUserName}", color: WinFormsColor.DimGray), 0)),
+            fill: false);
 
-        var lblSt = new Label { Text = "Status:", Left = 10, Top = 24, Width = 48 };
-        _cboStatus = new ComboBox { Left = 60, Top = 20, Width = 110, DropDownStyle = ComboBoxStyle.DropDownList };
-        _cboStatus.Items.AddRange(["New", "Reviewed", "Accepted"]);
-        _cboStatus.SelectedIndex = 0;
+        var btnClose = Ui.CancelButton("Close", DialogResult.OK);
+        CancelButton = btnClose;
 
-        var lblReason = new Label { Text = "Reason:", Left = 182, Top = 24, Width = 54 };
-        _txtReason = new TextBox { Left = 238, Top = 20, Width = 576, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
-
-        var btnSaveStatus = new Button { Text = "Save Status", Left = 826, Top = 19, Width = 116, Height = 26, Anchor = AnchorStyles.Top | AnchorStyles.Right };
-        btnSaveStatus.Click += (_, _) => SaveSelectedStatus();
-
-        var lblUser = new Label { Text = $"User: {_currentUserName}", Left = 954, Top = 24, Width = 176, ForeColor = WinFormsColor.DimGray, Anchor = AnchorStyles.Top | AnchorStyles.Right };
-        grpStatus.Controls.AddRange([lblSt, _cboStatus, lblReason, _txtReason, btnSaveStatus, lblUser]);
-
-        var btnSelect = new Button { Text = "Select in Revit", Left = 12, Top = 634, Width = 132, Height = 32, Anchor = AnchorStyles.Bottom | AnchorStyles.Left };
-        btnSelect.Click += (_, _) => SelectSelectedFinding();
-
-        var btnZoom = new Button { Text = "Zoom in ACMV_ModelCheck (3D)", Left = 154, Top = 634, Width = 210, Height = 32, Anchor = AnchorStyles.Bottom | AnchorStyles.Left };
-        btnZoom.Click += (_, _) => ZoomSelectedFinding();
-
-        var btnExportCsv = new Button { Text = "Export CSV Report...", Left = 374, Top = 634, Width = 160, Height = 32, Anchor = AnchorStyles.Bottom | AnchorStyles.Left };
-        btnExportCsv.Click += (_, _) => ExportCsv();
-
-        var btnClose = new Button { Text = "Close", Left = 1058, Top = 634, Width = 94, Height = 32, DialogResult = DialogResult.OK, Anchor = AnchorStyles.Bottom | AnchorStyles.Right };
-
-        Controls.AddRange([pnlSummary, lblRuleFilter, _cboFilterRule, lblSevFilter, _cboFilterSeverity, tabs, grpStatus, btnSelect, btnZoom, btnExportCsv, btnClose]);
+        SetContent(
+            Ui.Rows(
+                (BuildSummaryBanner(cov), 0),
+                (Ui.Line((Ui.Text("Rule:"), 0), (_cboFilterRule, 0), (Ui.Text("Severity:"), 0), (_cboFilterSeverity, 0), (_chkNewOnly, 0)), 0),
+                (tabs, 100),
+                (statusGroup, 0)),
+            Ui.Footer(
+                [Ui.Button("Select in Revit", SelectSelectedFinding), Ui.Button("Zoom in ACMV_ModelCheck (3D)", ZoomSelectedFinding), Ui.Button("Export CSV Report...", ExportCsv)],
+                [btnClose]));
 
         PopulateCoverage();
         PopulateFindings();
@@ -148,47 +121,14 @@ public sealed class ModelCheckResultsDialog : System.Windows.Forms.Form
         PopulateNotChecked();
     }
 
-    private static Panel BuildSummaryBanner(ModelCheckCoverageSummary cov)
+    private static TableLayoutPanel BuildSummaryBanner(ModelCheckCoverageSummary cov)
     {
-        var pnl = new Panel
-        {
-            Left = 12, Top = 10, Width = 1140, Height = 84, BorderStyle = BorderStyle.FixedSingle,
-            BackColor = cov.IsFullCoverage ? WinFormsColor.FromArgb(242, 250, 244) : WinFormsColor.FromArgb(255, 246, 232),
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
-        };
-
-        var lblHeadline = new Label
-        {
-            Text = cov.Headline, Left = 10, Top = 6, Width = 1116, Height = 22,
-            Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
-            ForeColor = cov.IsFullCoverage ? WinFormsColor.DarkGreen : WinFormsColor.DarkRed,
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
-        };
-
-        var lblStats = new Label
-        {
-            Text = $"Elements: {cov.TotalElementsInScope} | Rules Checked: {cov.CheckedRulesCount}/{cov.EnabledRulesCount} | Errors: {cov.ErrorCount} | Warnings: {cov.WarningCount} | Uncertain: {cov.UncertainCount} | Unloaded links: {cov.UnloadedLinkCount} | Closed worksets: {cov.ClosedWorksetCount}",
-            Left = 10, Top = 30, Width = 1116, Height = 18,
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
-        };
-
-        var lblExcl = new Label
-        {
-            Text = $"{ModelCheckCoverageFormatter.FormatExclusionNotice(cov.SkippedDemolishedCount, cov.SkippedNonPrimaryDesignOptionCount)}  {ModelCheckRuleCatalog.ReportOnlyNotice}",
-            Left = 10, Top = 52, Width = 1116, Height = 26, ForeColor = WinFormsColor.DimGray, Font = new Font("Segoe UI", 8.0f),
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
-        };
-
-        pnl.Controls.AddRange([lblHeadline, lblStats, lblExcl]);
-        return pnl;
-    }
-
-    private static ListView CreateListView(params (string Header, int Width)[] cols)
-    {
-        var lv = new ListView { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, GridLines = true, MultiSelect = false };
-        foreach (var (header, width) in cols)
-            lv.Columns.Add(header, width);
-        return lv;
+        var banner = Ui.Rows(
+            (Ui.Text(cov.Headline, bold: true, cov.IsFullCoverage ? WinFormsColor.DarkGreen : WinFormsColor.DarkRed), 0),
+            (Ui.Text($"Elements: {cov.TotalElementsInScope} | Rules Checked: {cov.CheckedRulesCount}/{cov.EnabledRulesCount} | Errors: {cov.ErrorCount} | Warnings: {cov.WarningCount} | Uncertain: {cov.UncertainCount} | Unloaded links: {cov.UnloadedLinkCount} | Closed worksets: {cov.ClosedWorksetCount}"), 0),
+            (Ui.Text($"{ModelCheckCoverageFormatter.FormatExclusionNotice(cov.SkippedDemolishedCount, cov.SkippedNonPrimaryDesignOptionCount)}  {ModelCheckRuleCatalog.ReportOnlyNotice}", color: WinFormsColor.DimGray), 0));
+        banner.BackColor = cov.IsFullCoverage ? WinFormsColor.FromArgb(242, 250, 244) : WinFormsColor.FromArgb(255, 246, 232);
+        return banner;
     }
 
     private void PopulateCoverage()
@@ -210,7 +150,7 @@ public sealed class ModelCheckResultsDialog : System.Windows.Forms.Form
             item.ForeColor = rc.Status switch
             {
                 RuleCoverageStatus.NotChecked => WinFormsColor.DarkRed,
-                RuleCoverageStatus.Partial => WinFormsColor.DarkOrange,
+                RuleCoverageStatus.Partial => Ui.WarningColor,
                 RuleCoverageStatus.Disabled => WinFormsColor.Gray,
                 _ => WinFormsColor.DarkGreen
             };
@@ -233,7 +173,7 @@ public sealed class ModelCheckResultsDialog : System.Windows.Forms.Form
             if (sevFilter == "Error" && f.Severity != ModelCheckSeverity.Error) continue;
             if (sevFilter == "Warning" && f.Severity != ModelCheckSeverity.Warning) continue;
             if (sevFilter == "Uncertain" && f.Severity != ModelCheckSeverity.Uncertain) continue;
-            if (sevFilter == "New Only" && f.Status != ModelCheckReviewStatus.New) continue;
+            if (_chkNewOnly.Checked && f.Status != ModelCheckReviewStatus.New) continue;
 
             var revText = string.IsNullOrWhiteSpace(f.UpdatedBy) ? f.StatusReason : $"{f.UpdatedBy}: {f.StatusReason}";
             var item = new ListViewItem(f.GroupId) { Tag = i };
@@ -245,7 +185,7 @@ public sealed class ModelCheckResultsDialog : System.Windows.Forms.Form
             item.ForeColor = f.Severity switch
             {
                 ModelCheckSeverity.Error => WinFormsColor.DarkRed,
-                ModelCheckSeverity.Warning => WinFormsColor.DarkOrange,
+                ModelCheckSeverity.Warning => Ui.WarningColor,
                 ModelCheckSeverity.Uncertain => WinFormsColor.DarkBlue,
                 _ => WinFormsColor.Black
             };
@@ -362,7 +302,7 @@ public sealed class ModelCheckResultsDialog : System.Windows.Forms.Form
         {
             Title = "Export ACMV Model Check CSV Report",
             Filter = "CSV files (*.csv)|*.csv|All files (*.*)|*.*",
-            InitialDirectory = Directory.Exists(_defaultExportDir) ? _defaultExportDir : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+            InitialDirectory = ExportFolder.NearestExisting(_defaultExportDir) ?? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
             FileName = $"ACMV_ModelCheck_{DateTimeOffset.Now.ToOffset(TimeSpan.FromHours(8)):yyyyMMdd_HHmmss}.csv"
         };
 

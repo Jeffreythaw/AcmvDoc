@@ -3,10 +3,12 @@ using System.Windows.Forms;
 using Autodesk.Revit.Attributes;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
+using AcmvDoc.Commands;
 using AcmvDoc.ClashCheck.Services;
 using AcmvDoc.ClashCheck.UI;
 using AcmvDoc.Core.ClashCheck;
 using AcmvDoc.Core.Config;
+using AcmvDoc.Core.Export;
 using AcmvDoc.Core.Models;
 using RevitTaskDialog = Autodesk.Revit.UI.TaskDialog;
 
@@ -20,9 +22,11 @@ namespace AcmvDoc.ClashCheck.Commands;
 /// Never moves or modifies ducts, pipes, or any user views.
 /// </summary>
 [Transaction(TransactionMode.Manual)]
-public sealed class RunClashCheckCommand : IExternalCommand
+public sealed class RunClashCheckCommand : SafeCommand
 {
-    public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
+    protected override string Title => "ACMV Clash Check";
+
+    protected override Result Run(ExternalCommandData commandData, ref string message, ElementSet elements)
     {
         var uiDoc = commandData.Application.ActiveUIDocument;
         if (uiDoc?.Document is null)
@@ -149,7 +153,7 @@ public sealed class RunClashCheckCommand : IExternalCommand
             ? commandData.Application.Application.Username
             : Environment.UserName;
 
-        var exportDir = ResolveExportDirectory(doc, appConfig.Output?.OutputRootSubfolder);
+        var exportDir = ExportFolder.Resolve(doc.PathName, appConfig.Output?.OutputRootSubfolder).FolderPath;
 
         using var resultsDlg = new ClashResultsDialog(
             report: report,
@@ -174,19 +178,5 @@ public sealed class RunClashCheckCommand : IExternalCommand
 
         resultsDlg.ShowDialog();
         return Result.Succeeded;
-    }
-
-    private static string ResolveExportDirectory(Document document, string? rootSubfolder)
-    {
-        var modelDir = !string.IsNullOrWhiteSpace(document.PathName)
-            ? Path.GetDirectoryName(document.PathName)
-            : null;
-
-        if (string.IsNullOrWhiteSpace(modelDir) || !Directory.Exists(modelDir))
-            modelDir = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-
-        var dir = Path.Combine(modelDir, string.IsNullOrWhiteSpace(rootSubfolder) ? "ACMV_Export" : rootSubfolder);
-        Directory.CreateDirectory(dir);
-        return dir;
     }
 }

@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Windows.Forms;
+using AcmvDoc.Dialogs;
 using Autodesk.Revit.DB;
 using AcmvDoc.Schematic.Services;
 using WinFormsColor = System.Drawing.Color;
@@ -9,7 +10,7 @@ namespace AcmvDoc.Schematic.UI;
 /// <summary>
 /// Modal Electrical SLD panel selection dialog shown BEFORE any Revit Transaction.
 /// </summary>
-public sealed class ElectricalSelectionDialog : System.Windows.Forms.Form
+public sealed class ElectricalSelectionDialog : ScaledDialog
 {
     private readonly IReadOnlyList<ElectricalPanelOption> _options;
     private readonly CheckedListBox _listBox;
@@ -21,72 +22,22 @@ public sealed class ElectricalSelectionDialog : System.Windows.Forms.Form
     public ElectricalSelectionDialog(
         IReadOnlyList<ElectricalPanelOption> options,
         string defaultViewName = "ACMV_Electrical_SLD")
+        : base("ACMV - Generate Electrical SLD", new Size(620, 500), new Size(400, 280))
     {
         ArgumentNullException.ThrowIfNull(options);
         _options = options;
 
-        Text = "ACMV - Generate Electrical SLD";
-        Width = 560;
-        Height = 450;
-        StartPosition = FormStartPosition.CenterScreen;
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = false;
-        MinimizeBox = false;
-        AutoScaleMode = AutoScaleMode.Dpi;
-        Font = new Font("Segoe UI", 9.5f);
-        BackColor = WinFormsColor.White;
-
-        var label = new Label
-        {
-            Text = "Select electrical switchboards / panels (MSB, SMSB, DB) to build the Single-Line Diagram:",
-            Left = 16,
-            Top = 14,
-            Width = 512,
-            Height = 32
-        };
-
-        _listBox = new CheckedListBox
-        {
-            Left = 16,
-            Top = 50,
-            Width = 512,
-            Height = 230,
-            CheckOnClick = true
-        };
-
+        _listBox = Ui.CheckedList();
         foreach (var opt in _options)
             _listBox.Items.Add(opt.DisplayLabel, isChecked: true);
 
-        var btnAll = new Button { Text = "Select All", Left = 16, Top = 288, Width = 96, Height = 28 };
-        btnAll.Click += (_, _) =>
-        {
-            for (var i = 0; i < _listBox.Items.Count; i++) _listBox.SetItemChecked(i, true);
-        };
+        var pickButtons = Ui.Line(
+            (Ui.Button("Select All", () => Ui.SetAll(_listBox, _ => true)), 0),
+            (Ui.Button("Clear", () => Ui.SetAll(_listBox, _ => false)), 0));
 
-        var btnClear = new Button { Text = "Clear", Left = 120, Top = 288, Width = 80, Height = 28 };
-        btnClear.Click += (_, _) =>
-        {
-            for (var i = 0; i < _listBox.Items.Count; i++) _listBox.SetItemChecked(i, false);
-        };
+        _viewNameBox = new System.Windows.Forms.TextBox { Text = defaultViewName };
 
-        var viewLbl = new Label
-        {
-            Text = "Target Drafting View name (existing view updated in place, preserving user annotations):",
-            Left = 16,
-            Top = 326,
-            Width = 512,
-            Height = 20
-        };
-
-        _viewNameBox = new System.Windows.Forms.TextBox
-        {
-            Left = 16,
-            Top = 348,
-            Width = 512,
-            Text = defaultViewName
-        };
-
-        var btnOk = new Button { Text = "Run Pre-Check", Left = 296, Top = 384, Width = 136, Height = 30 };
+        var btnOk = Ui.Button("Run Pre-Check");
         btnOk.Click += (_, _) =>
         {
             var picked = new List<ElementId>();
@@ -110,10 +61,17 @@ public sealed class ElectricalSelectionDialog : System.Windows.Forms.Form
             Close();
         };
 
-        var btnCancel = new Button { Text = "Cancel", Left = 440, Top = 384, Width = 88, Height = 30, DialogResult = DialogResult.Cancel };
-
+        var btnCancel = Ui.CancelButton();
         AcceptButton = btnOk;
         CancelButton = btnCancel;
-        Controls.AddRange([label, _listBox, btnAll, btnClear, viewLbl, _viewNameBox, btnOk, btnCancel]);
+
+        SetContent(
+            Ui.Rows(
+                (Ui.Text("Select electrical switchboards / panels (MSB, SMSB, DB) to build the Single-Line Diagram:"), 0),
+                (_listBox, 100),
+                (pickButtons, 0),
+                (Ui.Text("Target Drafting View name (existing view updated in place, preserving user annotations):"), 0),
+                (_viewNameBox, 0)),
+            Ui.Footer([], [btnOk, btnCancel]));
     }
 }

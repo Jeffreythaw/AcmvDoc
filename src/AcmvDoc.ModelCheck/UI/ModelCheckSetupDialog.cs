@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Globalization;
 using System.Windows.Forms;
+using AcmvDoc.Dialogs;
 using AcmvDoc.Core.ClashCheck;
 using AcmvDoc.Core.ModelCheck;
 using AcmvDoc.Core.Models;
@@ -16,7 +17,7 @@ namespace AcmvDoc.ModelCheck.UI;
 /// - Scope: Whole Model, Active View, or Selected Level(s)
 /// - Tag Check plan views selection (Rule 10 reports Not Checked if none chosen).
 /// </summary>
-public sealed class ModelCheckSetupDialog : System.Windows.Forms.Form
+public sealed class ModelCheckSetupDialog : ScaledDialog
 {
     private readonly IReadOnlyList<ModelCheckLinkItem> _links;
     private readonly IReadOnlyList<LevelSnapshot> _levels;
@@ -44,174 +45,73 @@ public sealed class ModelCheckSetupDialog : System.Windows.Forms.Form
         IReadOnlyList<LevelSnapshot> levels,
         IReadOnlyList<PlanViewChoice> planViews,
         string activeViewName)
+        : base("ACMV Model Check - Setup (Report Only)", new Size(1060, 720), new Size(760, 440))
     {
         ArgumentNullException.ThrowIfNull(config);
         _links = links;
         _levels = levels;
         _planViews = planViews;
 
-        Text = "ACMV Model Check - Setup (Report Only)";
-        Width = 980;
-        Height = 670;
-        MinimumSize = new Size(920, 610);
-        StartPosition = FormStartPosition.CenterScreen;
-        FormBorderStyle = FormBorderStyle.Sizable;
-        AutoScaleMode = AutoScaleMode.Dpi;
-        Font = new Font("Segoe UI", 9.0f);
-        BackColor = WinFormsColor.White;
-
-        // Column 1: Rules
-        var lblRules = new Label { Text = "Rules to Run (thresholds in acmv-doc-config.json):", Left = 14, Top = 12, Width = 340, Font = new Font("Segoe UI", 9.0f, FontStyle.Bold) };
-        _rulesList = new CheckedListBox { Left = 14, Top = 34, Width = 340, Height = 264, CheckOnClick = true };
+        _rulesList = Ui.CheckedList();
         foreach (var r in ModelCheckRuleCatalog.AllRules)
             _rulesList.Items.Add($"{(int)r.Id:00} {r.Code} - {r.Name}", r.DefaultEnabled);
 
-        var btnAllRules = new Button { Text = "All", Left = 14, Top = 304, Width = 64, Height = 24 };
-        btnAllRules.Click += (_, _) => SetAllChecked(_rulesList, true);
-        var btnNoRules = new Button { Text = "None", Left = 84, Top = 304, Width = 64, Height = 24 };
-        btnNoRules.Click += (_, _) => SetAllChecked(_rulesList, false);
-
-        var lblThresholds = new Label
-        {
-            Text = string.Create(CultureInfo.InvariantCulture,
+        var thresholds = Ui.Text(
+            string.Create(CultureInfo.InvariantCulture,
                 $"Active thresholds:\n- Elbow min R/W: {config.MinElbowRadiusRatio:0.0} (pipe elbows: {(config.CheckPipeElbows ? "ON" : "OFF")})\n- Max aspect ratio: {config.MaxAspectRatio:0.0}:1 (warning)\n- Disconnected gap: {config.DisconnectedGapMm:0.0} mm\n- Max level offset: {config.MaxLevelOffsetMm:0.0} mm\n- Family allow-list: {(config.AllowedFamilyTypes.Count == 0 ? "empty (Not Checked)" : $"{config.AllowedFamilyTypes.Count} entries")}\n- Material allow-list: {(config.AllowedMaterials.Count == 0 ? "empty (Not Checked)" : $"{config.AllowedMaterials.Count} entries")}"),
-            Left = 14,
-            Top = 336,
-            Width = 340,
-            Height = 140,
-            ForeColor = WinFormsColor.DimGray,
-            Font = new Font("Segoe UI", 8.2f)
-        };
+            color: WinFormsColor.DimGray);
 
-        // Column 2: Scope + Levels
-        var grpScope = new GroupBox
-        {
-            Text = "Check Scope",
-            Left = 368,
-            Top = 12,
-            Width = 300,
-            Height = 320
-        };
-
-        _rbWholeModel = new RadioButton { Text = "Whole Model", Left = 12, Top = 24, Width = 270, Checked = true };
-        _rbActiveView = new RadioButton { Text = $"Active View ({activeViewName})", Left = 12, Top = 50, Width = 274 };
-        _rbLevels = new RadioButton { Text = "Selected Level(s):", Left = 12, Top = 76, Width = 270 };
-
-        _levelsList = new CheckedListBox
-        {
-            Left = 12,
-            Top = 102,
-            Width = 274,
-            Height = 204,
-            CheckOnClick = true,
-            Enabled = false
-        };
+        _rbWholeModel = Ui.Radio("Whole Model", isChecked: true);
+        _rbActiveView = Ui.Radio("Active View:");
+        _rbLevels = Ui.Radio("Selected Level(s):");
+        _levelsList = Ui.CheckedList();
+        _levelsList.Enabled = false;
         foreach (var lvl in _levels)
             _levelsList.Items.Add(string.Create(CultureInfo.InvariantCulture, $"{lvl.Name} ({lvl.ElevationMm:0.0} mm)"), false);
 
         _rbLevels.CheckedChanged += (_, _) => _levelsList.Enabled = _rbLevels.Checked;
-        grpScope.Controls.AddRange([_rbWholeModel, _rbActiveView, _rbLevels, _levelsList]);
 
-        // Models group (default host only; links optional)
-        var grpModels = new GroupBox
-        {
-            Text = "Models (Default: Host Only; Links Optional)",
-            Left = 368,
-            Top = 342,
-            Width = 300,
-            Height = 190
-        };
-
-        _chkHost = new CheckBox { Text = "Host Model", Left = 12, Top = 24, Width = 270, Checked = true };
-        _linksList = new CheckedListBox { Left = 12, Top = 50, Width = 274, Height = 128, CheckOnClick = true };
+        _chkHost = Ui.Check("Host Model", true);
+        _linksList = Ui.CheckedList();
         foreach (var l in _links)
         {
             var state = l.IsLoaded ? "Loaded" : "UNLOADED";
             _linksList.Items.Add($"{l.FileName} [{state}]", false);
         }
-        grpModels.Controls.AddRange([_chkHost, _linksList]);
 
-        // Column 3: Tag Check Plan Views
-        var grpTagViews = new GroupBox
-        {
-            Text = "Plan Views for Rule 10 (TAG)",
-            Left = 682,
-            Top = 12,
-            Width = 270,
-            Height = 520
-        };
-
-        var lblTagHint = new Label
-        {
-            Text = "Select plan view(s) to check for untagged visible ACMV elements. If none are chosen, Rule 10 reports Not Checked.",
-            Left = 10,
-            Top = 22,
-            Width = 248,
-            Height = 46,
-            ForeColor = WinFormsColor.DimGray,
-            Font = new Font("Segoe UI", 8.2f)
-        };
-
-        _tagViewsList = new CheckedListBox
-        {
-            Left = 10,
-            Top = 72,
-            Width = 248,
-            Height = 406,
-            CheckOnClick = true
-        };
+        _tagViewsList = Ui.CheckedList();
         foreach (var pv in _planViews)
             _tagViewsList.Items.Add($"{pv.ViewName} [{pv.ViewTypeName}]", false);
 
-        var btnAllViews = new Button { Text = "All", Left = 10, Top = 486, Width = 64, Height = 24 };
-        btnAllViews.Click += (_, _) => SetAllChecked(_tagViewsList, true);
-        var btnNoViews = new Button { Text = "None", Left = 80, Top = 486, Width = 64, Height = 24 };
-        btnNoViews.Click += (_, _) => SetAllChecked(_tagViewsList, false);
-
-        grpTagViews.Controls.AddRange([lblTagHint, _tagViewsList, btnAllViews, btnNoViews]);
-
-        // Bottom notice & buttons
-        var lblNotice = new Label
-        {
-            Text = ModelCheckRuleCatalog.ReportOnlyNotice,
-            Left = 14,
-            Top = 544,
-            Width = 938,
-            Height = 32,
-            ForeColor = WinFormsColor.DarkSlateGray,
-            Font = new Font("Segoe UI", 8.2f)
-        };
-
-        var btnRun = new Button
-        {
-            Text = "Run Model Check",
-            Left = 708,
-            Top = 584,
-            Width = 140,
-            Height = 32,
-            Anchor = AnchorStyles.Bottom | AnchorStyles.Right
-        };
-        btnRun.Click += (_, _) => ValidateAndAccept();
-
-        var btnCancel = new Button
-        {
-            Text = "Cancel",
-            Left = 856,
-            Top = 584,
-            Width = 96,
-            Height = 32,
-            DialogResult = DialogResult.Cancel,
-            Anchor = AnchorStyles.Bottom | AnchorStyles.Right
-        };
-
+        var btnRun = Ui.Button("Run Model Check", ValidateAndAccept);
+        var btnCancel = Ui.CancelButton();
         AcceptButton = btnRun;
         CancelButton = btnCancel;
 
-        Controls.AddRange([
-            lblRules, _rulesList, btnAllRules, btnNoRules, lblThresholds,
-            grpScope, grpModels, grpTagViews, lblNotice, btnRun, btnCancel
-        ]);
+        var rulesColumn = Ui.Rows(
+            (Ui.Text("Rules to Run (thresholds in acmv-doc-config.json):", bold: true), 0),
+            (_rulesList, 100),
+            (AllOrNone(_rulesList), 0),
+            (thresholds, 0));
+        var scopeColumn = Ui.Rows(
+            (Ui.Group("Check Scope", Ui.Rows((_rbWholeModel, 0), (_rbActiveView, 0), (Ui.Text(activeViewName, color: WinFormsColor.DimGray), 0), (_rbLevels, 0), (_levelsList, 100))), 60),
+            (Ui.Group("Models (Default: Host Only; Links Optional)", Ui.Rows((_chkHost, 0), (_linksList, 100))), 40));
+        var tagViewsColumn = Ui.Group(
+            "Plan Views for Rule 10 (TAG)",
+            Ui.Rows(
+                (Ui.Text("Select plan view(s) to check for untagged visible ACMV elements. If none are chosen, Rule 10 reports Not Checked.", color: WinFormsColor.DimGray), 0),
+                (_tagViewsList, 100),
+                (AllOrNone(_tagViewsList), 0)));
+
+        SetContent(
+            Ui.Rows(
+                (Ui.Columns((rulesColumn, 36), (scopeColumn, 34), (tagViewsColumn, 30)), 100),
+                (Ui.Text(ModelCheckRuleCatalog.ReportOnlyNotice, color: WinFormsColor.DarkSlateGray), 0)),
+            Ui.Footer([], [btnRun, btnCancel]));
     }
+
+    private static TableLayoutPanel AllOrNone(CheckedListBox list) =>
+        Ui.Line((Ui.Button("All", () => Ui.SetAll(list, _ => true)), 0), (Ui.Button("None", () => Ui.SetAll(list, _ => false)), 0));
 
     private void ValidateAndAccept()
     {
@@ -279,11 +179,5 @@ public sealed class ModelCheckSetupDialog : System.Windows.Forms.Form
                 ids.Add(_planViews[i].ViewId);
         }
         return ids;
-    }
-
-    private static void SetAllChecked(CheckedListBox list, bool value)
-    {
-        for (var i = 0; i < list.Items.Count; i++)
-            list.SetItemChecked(i, value);
     }
 }

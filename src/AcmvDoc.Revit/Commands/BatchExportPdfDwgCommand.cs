@@ -2,6 +2,7 @@ using System.Text;
 using Autodesk.Revit.Attributes;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
+using AcmvDoc.Commands;
 using AcmvDoc.Core.Export;
 using AcmvDoc.Core.Standards;
 using AcmvDoc.Revit.Services;
@@ -9,9 +10,11 @@ using AcmvDoc.Revit.Services;
 namespace AcmvDoc.Revit.Commands;
 
 [Transaction(TransactionMode.Manual)]
-public sealed class BatchExportPdfDwgCommand : IExternalCommand
+public sealed class BatchExportPdfDwgCommand : SafeCommand
 {
-    public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
+    protected override string Title => "ACMV - PDF + DWG Export";
+
+    protected override Result Run(ExternalCommandData commandData, ref string message, ElementSet elements)
     {
         var uiDoc = commandData.Application.ActiveUIDocument;
         if (uiDoc is null)
@@ -38,9 +41,9 @@ public sealed class BatchExportPdfDwgCommand : IExternalCommand
             return Result.Cancelled;
         }
 
-        var outputBaseDir = ResolveExportRootDirectory(doc, config.Output.OutputRootSubfolder);
+        var exportFolder = ExportFolder.Resolve(doc.PathName, config.Output.OutputRootSubfolder);
         var stampFolder = DateTimeOffset.Now.ToOffset(TimeSpan.FromHours(8)).ToString("yyyyMMdd_HHmmss");
-        var runDir = Path.Combine(outputBaseDir, $"{stampFolder}_{Guid.NewGuid():N}");
+        var runDir = Path.Combine(exportFolder.FolderPath, $"{stampFolder}_{Guid.NewGuid():N}");
         var pdfDir = Path.Combine(runDir, config.Output.PdfSubfolder);
         var dwgDir = Path.Combine(runDir, config.Output.DwgSubfolder);
 
@@ -92,6 +95,8 @@ public sealed class BatchExportPdfDwgCommand : IExternalCommand
 
         var summary = new StringBuilder();
         summary.AppendLine($"Export Folder: {runDir}");
+        if (exportFolder.Note.Length > 0)
+            summary.AppendLine(exportFolder.Note);
         summary.AppendLine($"Sheets processed: {sheets.Count}");
         if (config.PdfExport.ExportIndividualSheets)
             summary.AppendLine($"Individual Vector PDFs: {pdfOk}/{sheets.Count} (AlwaysUseRaster={config.PdfExport.AlwaysUseRaster}, RasterQuality={config.PdfExport.RasterQuality})");
@@ -120,19 +125,5 @@ public sealed class BatchExportPdfDwgCommand : IExternalCommand
 
         TaskDialog.Show("ACMV - Batch Export Complete", summary.ToString());
         return Result.Succeeded;
-    }
-
-    private static string ResolveExportRootDirectory(Document document, string rootSubfolder)
-    {
-        var modelDir = !string.IsNullOrWhiteSpace(document.PathName)
-            ? Path.GetDirectoryName(document.PathName)
-            : null;
-
-        if (string.IsNullOrWhiteSpace(modelDir) || !Directory.Exists(modelDir))
-        {
-            modelDir = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        }
-
-        return Path.Combine(modelDir, rootSubfolder);
     }
 }

@@ -3,7 +3,9 @@ using System.Windows.Forms;
 using Autodesk.Revit.Attributes;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
+using AcmvDoc.Commands;
 using AcmvDoc.Core.Config;
+using AcmvDoc.Core.Export;
 using AcmvDoc.Core.Schematic;
 using AcmvDoc.Schematic.Services;
 using AcmvDoc.Schematic.UI;
@@ -12,9 +14,11 @@ using RevitTaskDialog = Autodesk.Revit.UI.TaskDialog;
 namespace AcmvDoc.Schematic.Commands;
 
 [Transaction(TransactionMode.Manual)]
-public sealed class GenerateSchematicCommand : IExternalCommand
+public sealed class GenerateSchematicCommand : SafeCommand
 {
-    public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
+    protected override string Title => "ACMV - Schematic";
+
+    protected override Result Run(ExternalCommandData commandData, ref string message, ElementSet elements)
     {
         var uiDoc = commandData.Application.ActiveUIDocument;
         if (uiDoc is null)
@@ -73,14 +77,14 @@ public sealed class GenerateSchematicCommand : IExternalCommand
             new SchematicGraphOptions(groupRepeatedTerminals));
 
         var preCheck = SchematicModelChecker.CheckMepNetwork(snapshots, graph, config);
-        var exportDir = SchematicCommandHelper.ResolveExportDirectory(doc, config.Output.OutputRootSubfolder);
+        var exportDir = ExportFolder.Resolve(doc.PathName, config.Output.OutputRootSubfolder);
 
         // 4. Show Pre-Check window (blocks drawing on Errors unless user clicks "Draw anyway")
         var (proceed, drawAnyway, checkCsvPath) = SchematicCommandHelper.RunPreCheckFlow(
             uiDoc,
             preCheck,
             "MEP Schematic",
-            exportDir,
+            exportDir.FolderPath,
             "MEP_Schematic");
 
         if (!proceed)
@@ -88,7 +92,7 @@ public sealed class GenerateSchematicCommand : IExternalCommand
 
         // 5. Write Diagnostics CSV (unconnected connectors & unknown-system ElementIds)
         var stamp = DateTimeOffset.Now.ToOffset(TimeSpan.FromHours(8)).ToString("yyyyMMdd_HHmmss");
-        var diagCsvPath = Path.Combine(exportDir, $"Schematic_Diagnostics_{stamp}.csv");
+        var diagCsvPath = Path.Combine(exportDir.FolderPath, $"Schematic_Diagnostics_{stamp}.csv");
         SchematicDiagnosticWriter.WriteDiagnosticsCsv(diagCsvPath, graph.Diagnostics);
 
         var selectedNames = selectedSystems.Select(s => s.Descriptor.SystemName).ToList();
@@ -111,6 +115,7 @@ public sealed class GenerateSchematicCommand : IExternalCommand
             coordinationDisclaimer: null,
             checkCsvPath,
             diagCsvPath,
+            exportDir.Note,
             ref message);
     }
 }

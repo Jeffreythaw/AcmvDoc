@@ -3,7 +3,9 @@ using System.Windows.Forms;
 using Autodesk.Revit.Attributes;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
+using AcmvDoc.Commands;
 using AcmvDoc.Core.Config;
+using AcmvDoc.Core.Export;
 using AcmvDoc.Core.ModelCheck;
 using AcmvDoc.Core.Models;
 using AcmvDoc.ModelCheck.Services;
@@ -20,9 +22,11 @@ namespace AcmvDoc.ModelCheck.Commands;
 /// Never edits, moves, or auto-fixes model elements.
 /// </summary>
 [Transaction(TransactionMode.Manual)]
-public sealed class RunModelCheckCommand : IExternalCommand
+public sealed class RunModelCheckCommand : SafeCommand
 {
-    public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
+    protected override string Title => "ACMV Model Check";
+
+    protected override Result Run(ExternalCommandData commandData, ref string message, ElementSet elements)
     {
         var uiDoc = commandData.Application.ActiveUIDocument;
         if (uiDoc?.Document is null)
@@ -125,7 +129,7 @@ public sealed class RunModelCheckCommand : IExternalCommand
             ? commandData.Application.Application.Username
             : Environment.UserName;
 
-        var exportDir = ResolveExportDirectory(doc, appConfig.Output?.OutputRootSubfolder);
+        var exportDir = ExportFolder.Resolve(doc.PathName, appConfig.Output?.OutputRootSubfolder).FolderPath;
 
         using var resultsDlg = new ModelCheckResultsDialog(
             report: report,
@@ -155,19 +159,5 @@ public sealed class RunModelCheckCommand : IExternalCommand
 
         resultsDlg.ShowDialog();
         return Result.Succeeded;
-    }
-
-    private static string ResolveExportDirectory(Document document, string? rootSubfolder)
-    {
-        var modelDir = !string.IsNullOrWhiteSpace(document.PathName)
-            ? Path.GetDirectoryName(document.PathName)
-            : null;
-
-        if (string.IsNullOrWhiteSpace(modelDir) || !Directory.Exists(modelDir))
-            modelDir = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-
-        var dir = Path.Combine(modelDir, string.IsNullOrWhiteSpace(rootSubfolder) ? "ACMV_Export" : rootSubfolder);
-        Directory.CreateDirectory(dir);
-        return dir;
     }
 }

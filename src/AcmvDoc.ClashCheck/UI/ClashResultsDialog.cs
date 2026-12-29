@@ -1,7 +1,9 @@
 using System.Drawing;
 using System.Globalization;
 using System.Windows.Forms;
+using AcmvDoc.Dialogs;
 using AcmvDoc.Core.ClashCheck;
+using AcmvDoc.Core.Export;
 using WinFormsColor = System.Drawing.Color;
 
 namespace AcmvDoc.ClashCheck.UI;
@@ -15,7 +17,7 @@ namespace AcmvDoc.ClashCheck.UI;
 /// - Status workflow (New / Reviewed / Accepted with mandatory Reason for Accepted) saved locally in project
 /// - Formula-safe CSV export.
 /// </summary>
-public sealed class ClashResultsDialog : System.Windows.Forms.Form
+public sealed class ClashResultsDialog : ScaledDialog
 {
     private readonly ClashCheckReport _report;
     private readonly ClashStatusStore _statusStore;
@@ -29,6 +31,7 @@ public sealed class ClashResultsDialog : System.Windows.Forms.Form
     private readonly ListView _lvDuplicates;
     private readonly ListView _lvNotChecked;
     private readonly ComboBox _cboFilterKind;
+    private readonly CheckBox _chkNewOnly;
     private readonly ComboBox _cboStatus;
     private readonly TextBox _txtReason;
 
@@ -39,6 +42,7 @@ public sealed class ClashResultsDialog : System.Windows.Forms.Form
         string defaultExportDir,
         Action<BoundingBoxMm> onZoomInClashView,
         Action<ClashStatusStore> onSaveStatusStore)
+        : base("ACMV Clash Check - Results", new Size(1180, 740), new Size(640, 380))
     {
         ArgumentNullException.ThrowIfNull(report);
         ArgumentNullException.ThrowIfNull(statusStore);
@@ -51,243 +55,66 @@ public sealed class ClashResultsDialog : System.Windows.Forms.Form
         _onSaveStatusStore = onSaveStatusStore;
         _findingsMutable = report.Findings.ToList();
 
-        Text = "ACMV Clash Check - Results";
-        Width = 1140;
-        Height = 700;
-        MinimumSize = new Size(960, 580);
-        StartPosition = FormStartPosition.CenterScreen;
-        FormBorderStyle = FormBorderStyle.Sizable;
-        AutoScaleMode = AutoScaleMode.Dpi;
-        Font = new Font("Segoe UI", 9.0f);
-        BackColor = WinFormsColor.White;
+        var coverage = report.Coverage;
+        var summary = Ui.Rows(
+            (Ui.Text(coverage.Headline, bold: true, coverage.IsFullCoverage ? WinFormsColor.DarkGreen : WinFormsColor.DarkRed), 0),
+            (Ui.Text($"Total in scope: {coverage.TotalElementsInScope} | Checked: {coverage.CheckedElementsCount} | Not Checked elements: {coverage.NotCheckedElementsCount} | Unloaded links: {coverage.UnloadedLinkCount} | Closed worksets: {coverage.ClosedWorksetCount} | Reasons: {ClashCoverageFormatter.FormatReasonBreakdown(coverage.NotCheckedByReason)}"), 0),
+            (Ui.Text(ClashCategoryCatalog.ModelLimitationNotice, color: WinFormsColor.DimGray), 0));
+        summary.BackColor = coverage.IsFullCoverage ? WinFormsColor.FromArgb(242, 250, 244) : WinFormsColor.FromArgb(255, 246, 232);
 
-        // Top coverage summary banner
-        var pnlSummary = new Panel
-        {
-            Left = 12,
-            Top = 10,
-            Width = 1100,
-            Height = 78,
-            BorderStyle = BorderStyle.FixedSingle,
-            BackColor = report.Coverage.IsFullCoverage ? WinFormsColor.FromArgb(242, 250, 244) : WinFormsColor.FromArgb(255, 246, 232),
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
-        };
-
-        var lblHeadline = new Label
-        {
-            Text = report.Coverage.Headline,
-            Left = 10,
-            Top = 6,
-            Width = 1076,
-            Height = 24,
-            Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
-            ForeColor = report.Coverage.IsFullCoverage ? WinFormsColor.DarkGreen : WinFormsColor.DarkRed,
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
-        };
-
-        var lblStats = new Label
-        {
-            Text = $"Total in scope: {report.Coverage.TotalElementsInScope} | Checked: {report.Coverage.CheckedElementsCount} | Not Checked elements: {report.Coverage.NotCheckedElementsCount} | Unloaded links: {report.Coverage.UnloadedLinkCount} | Closed worksets: {report.Coverage.ClosedWorksetCount} | Reasons: {ClashCoverageFormatter.FormatReasonBreakdown(report.Coverage.NotCheckedByReason)}",
-            Left = 10,
-            Top = 32,
-            Width = 1076,
-            Height = 18,
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
-        };
-
-        var lblLimit = new Label
-        {
-            Text = ClashCategoryCatalog.ModelLimitationNotice,
-            Left = 10,
-            Top = 52,
-            Width = 1076,
-            Height = 20,
-            ForeColor = WinFormsColor.DimGray,
-            Font = new Font("Segoe UI", 8.0f),
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
-        };
-
-        pnlSummary.Controls.AddRange([lblHeadline, lblStats, lblLimit]);
-
-        // Filter bar
-        var lblFilter = new Label { Text = "Filter Clashes:", Left = 12, Top = 98, Width = 88 };
-        _cboFilterKind = new ComboBox
-        {
-            Left = 102,
-            Top = 94,
-            Width = 150,
-            DropDownStyle = ComboBoxStyle.DropDownList
-        };
-        _cboFilterKind.Items.AddRange(["All", "Confirmed", "Clearance", "Uncertain", "New Only"]);
-        _cboFilterKind.SelectedIndex = 0;
+        _cboFilterKind = Ui.Choice(150, "All", "Confirmed", "Clearance", "Uncertain");
         _cboFilterKind.SelectedIndexChanged += (_, _) => PopulateClashList();
+        _chkNewOnly = Ui.Check("New only", false);
+        _chkNewOnly.CheckedChanged += (_, _) => PopulateClashList();
 
-        // Tab control
-        var tabs = new TabControl
-        {
-            Left = 12,
-            Top = 124,
-            Width = 1100,
-            Height = 420,
-            Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right
-        };
-
+        var tabs = new TabControl();
         var tabClashes = new TabPage($"Clashes ({_findingsMutable.Count} in {report.Groups.Count} groups)");
-        _lvClashes = new ListView
-        {
-            Dock = DockStyle.Fill,
-            View = View.Details,
-            FullRowSelect = true,
-            GridLines = true,
-            MultiSelect = false
-        };
-        _lvClashes.Columns.Add("Group", 72);
-        _lvClashes.Columns.Add("Result", 78);
-        _lvClashes.Columns.Add("Status", 72);
-        _lvClashes.Columns.Add("Level", 72);
-        _lvClashes.Columns.Add("Grid", 76);
-        _lvClashes.Columns.Add("Element A (Id / Link / Size)", 200);
-        _lvClashes.Columns.Add("Element B (Id / Link / Size)", 200);
-        _lvClashes.Columns.Add("Overlap / Shortfall", 120);
-        _lvClashes.Columns.Add("Reviewer / Reason", 160);
-        _lvClashes.Columns.Add("Notes", 240);
+        _lvClashes = Ui.Table(("Group", 72), ("Result", 78), ("Status", 72), ("Level", 72), ("Grid", 76), ("Element A (Id / Link / Size)", 200), ("Element B (Id / Link / Size)", 200), ("Overlap / Shortfall", 125), ("Reviewer / Reason", 160), ("Notes", 240));
         _lvClashes.ItemActivate += (_, _) => ZoomSelectedClash();
         _lvClashes.SelectedIndexChanged += (_, _) => SyncStatusEditor();
         tabClashes.Controls.Add(_lvClashes);
 
         var tabDuplicates = new TabPage($"Duplicates ({report.Duplicates.Count})");
-        _lvDuplicates = new ListView
-        {
-            Dock = DockStyle.Fill,
-            View = View.Details,
-            FullRowSelect = true,
-            GridLines = true,
-            MultiSelect = false
-        };
-        _lvDuplicates.Columns.Add("Level", 80);
-        _lvDuplicates.Columns.Add("Grid", 80);
-        _lvDuplicates.Columns.Add("Category", 130);
-        _lvDuplicates.Columns.Add("Size", 90);
-        _lvDuplicates.Columns.Add("Element A", 180);
-        _lvDuplicates.Columns.Add("Element B", 180);
-        _lvDuplicates.Columns.Add("Offset (mm)", 85);
-        _lvDuplicates.Columns.Add("Details", 260);
+        _lvDuplicates = Ui.Table(("Level", 80), ("Grid", 80), ("Category", 130), ("Size", 90), ("Element A", 180), ("Element B", 180), ("Offset (mm)", 85), ("Details", 260));
         _lvDuplicates.ItemActivate += (_, _) => ZoomSelectedDuplicate();
         tabDuplicates.Controls.Add(_lvDuplicates);
 
         var tabNotChecked = new TabPage($"Not Checked ({report.NotCheckedItems.Count})");
-        _lvNotChecked = new ListView
-        {
-            Dock = DockStyle.Fill,
-            View = View.Details,
-            FullRowSelect = true,
-            GridLines = true,
-            MultiSelect = false
-        };
-        _lvNotChecked.Columns.Add("Reason", 140);
-        _lvNotChecked.Columns.Add("Model", 180);
-        _lvNotChecked.Columns.Add("ElementId", 90);
-        _lvNotChecked.Columns.Add("Category", 130);
-        _lvNotChecked.Columns.Add("Details", 520);
+        _lvNotChecked = Ui.Table(("Reason", 140), ("Model", 180), ("ElementId", 90), ("Category", 130), ("Details", 520));
         tabNotChecked.Controls.Add(_lvNotChecked);
 
         tabs.TabPages.AddRange([tabClashes, tabDuplicates, tabNotChecked]);
 
-        // Status editor bar (saved strictly in local project Extensible Storage)
-        var grpStatus = new GroupBox
-        {
-            Text = "Selected Clash Status (stored locally in this Revit project only; Reason mandatory for Accepted)",
-            Left = 12,
-            Top = 550,
-            Width = 1100,
-            Height = 62,
-            Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right
-        };
+        _cboStatus = Ui.Choice(110, "New", "Reviewed", "Accepted");
+        _txtReason = new TextBox();
+        var statusGroup = Ui.Group(
+            "Selected clash status (saved in this Revit project; a reason is required for Accepted)",
+            Ui.Line(
+                (Ui.Text("Status:"), 0),
+                (_cboStatus, 0),
+                (Ui.Text("Reason:"), 0),
+                (_txtReason, 100),
+                (Ui.Button("Save Status", SaveSelectedStatus), 0),
+                (Ui.Text($"User: {_currentUserName}", color: WinFormsColor.DimGray), 0)),
+            fill: false);
 
-        var lblSt = new Label { Text = "Status:", Left = 10, Top = 24, Width = 48 };
-        _cboStatus = new ComboBox
-        {
-            Left = 60,
-            Top = 20,
-            Width = 110,
-            DropDownStyle = ComboBoxStyle.DropDownList
-        };
-        _cboStatus.Items.AddRange(["New", "Reviewed", "Accepted"]);
-        _cboStatus.SelectedIndex = 0;
-
-        var lblReason = new Label { Text = "Reason:", Left = 182, Top = 24, Width = 54 };
-        _txtReason = new TextBox
-        {
-            Left = 238,
-            Top = 20,
-            Width = 540,
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
-        };
-
-        var btnSaveStatus = new Button
-        {
-            Text = "Save Status",
-            Left = 790,
-            Top = 19,
-            Width = 115,
-            Height = 26,
-            Anchor = AnchorStyles.Top | AnchorStyles.Right
-        };
-        btnSaveStatus.Click += (_, _) => SaveSelectedStatus();
-
-        var lblUser = new Label
-        {
-            Text = $"User: {_currentUserName}",
-            Left = 916,
-            Top = 24,
-            Width = 172,
-            ForeColor = WinFormsColor.DimGray,
-            Anchor = AnchorStyles.Top | AnchorStyles.Right
-        };
-
-        grpStatus.Controls.AddRange([lblSt, _cboStatus, lblReason, _txtReason, btnSaveStatus, lblUser]);
-
-        // Bottom buttons
-        var btnZoom = new Button
-        {
-            Text = "Zoom in ACMV_Clash (3D)",
-            Left = 12,
-            Top = 620,
-            Width = 185,
-            Height = 32,
-            Anchor = AnchorStyles.Bottom | AnchorStyles.Left
-        };
-        btnZoom.Click += (_, _) =>
+        var btnZoom = Ui.Button("Zoom in ACMV_Clash (3D)", () =>
         {
             if (tabs.SelectedTab == tabDuplicates)
                 ZoomSelectedDuplicate();
             else
                 ZoomSelectedClash();
-        };
+        });
+        var btnClose = Ui.CancelButton("Close", DialogResult.OK);
+        CancelButton = btnClose;
 
-        var btnExportCsv = new Button
-        {
-            Text = "Export CSV Report...",
-            Left = 208,
-            Top = 620,
-            Width = 160,
-            Height = 32,
-            Anchor = AnchorStyles.Bottom | AnchorStyles.Left
-        };
-        btnExportCsv.Click += (_, _) => ExportCsv();
-
-        var btnClose = new Button
-        {
-            Text = "Close",
-            Left = 1018,
-            Top = 620,
-            Width = 94,
-            Height = 32,
-            DialogResult = DialogResult.OK,
-            Anchor = AnchorStyles.Bottom | AnchorStyles.Right
-        };
-
-        Controls.AddRange([pnlSummary, lblFilter, _cboFilterKind, tabs, grpStatus, btnZoom, btnExportCsv, btnClose]);
+        SetContent(
+            Ui.Rows(
+                (summary, 0),
+                (Ui.Line((Ui.Text("Filter Clashes:"), 0), (_cboFilterKind, 0), (_chkNewOnly, 0)), 0),
+                (tabs, 100),
+                (statusGroup, 0)),
+            Ui.Footer([btnZoom, Ui.Button("Export CSV Report...", ExportCsv)], [btnClose]));
 
         PopulateClashList();
         PopulateDuplicates();
@@ -307,7 +134,7 @@ public sealed class ClashResultsDialog : System.Windows.Forms.Form
             if (filter == "Confirmed" && f.ResultKind != ClashResultKind.Confirmed) continue;
             if (filter == "Clearance" && f.ResultKind != ClashResultKind.Clearance) continue;
             if (filter == "Uncertain" && f.ResultKind != ClashResultKind.Uncertain) continue;
-            if (filter == "New Only" && f.Status != ClashReviewStatus.New) continue;
+            if (_chkNewOnly.Checked && f.Status != ClashReviewStatus.New) continue;
 
             var item = new ListViewItem(f.GroupId) { Tag = i };
             item.SubItems.Add(f.ResultKind.ToString());
@@ -331,7 +158,7 @@ public sealed class ClashResultsDialog : System.Windows.Forms.Form
             item.ForeColor = f.ResultKind switch
             {
                 ClashResultKind.Confirmed => WinFormsColor.DarkRed,
-                ClashResultKind.Clearance => WinFormsColor.DarkOrange,
+                ClashResultKind.Clearance => Ui.WarningColor,
                 ClashResultKind.Uncertain => WinFormsColor.DarkBlue,
                 _ => WinFormsColor.Black
             };
@@ -457,7 +284,7 @@ public sealed class ClashResultsDialog : System.Windows.Forms.Form
         {
             Title = "Export ACMV Clash Check CSV Report",
             Filter = "CSV files (*.csv)|*.csv|All files (*.*)|*.*",
-            InitialDirectory = Directory.Exists(_defaultExportDir) ? _defaultExportDir : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+            InitialDirectory = ExportFolder.NearestExisting(_defaultExportDir) ?? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
             FileName = $"ACMV_ClashCheck_{DateTimeOffset.Now.ToOffset(TimeSpan.FromHours(8)):yyyyMMdd_HHmmss}.csv"
         };
 

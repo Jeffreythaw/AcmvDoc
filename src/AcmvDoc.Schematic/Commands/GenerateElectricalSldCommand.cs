@@ -3,7 +3,9 @@ using System.Windows.Forms;
 using Autodesk.Revit.Attributes;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
+using AcmvDoc.Commands;
 using AcmvDoc.Core.Config;
+using AcmvDoc.Core.Export;
 using AcmvDoc.Core.Schematic;
 using AcmvDoc.Schematic.Services;
 using AcmvDoc.Schematic.UI;
@@ -12,9 +14,11 @@ using RevitTaskDialog = Autodesk.Revit.UI.TaskDialog;
 namespace AcmvDoc.Schematic.Commands;
 
 [Transaction(TransactionMode.Manual)]
-public sealed class GenerateElectricalSldCommand : IExternalCommand
+public sealed class GenerateElectricalSldCommand : SafeCommand
 {
-    public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
+    protected override string Title => "ACMV - Electrical SLD";
+
+    protected override Result Run(ExternalCommandData commandData, ref string message, ElementSet elements)
     {
         var uiDoc = commandData.Application.ActiveUIDocument;
         if (uiDoc is null)
@@ -61,12 +65,12 @@ public sealed class GenerateElectricalSldCommand : IExternalCommand
         var (panels, circuits) = ElectricalModelExtractor.Extract(doc, selectedPanelIds);
         var build = ElectricalSldBuilder.Build(panels, circuits);
 
-        var exportDir = SchematicCommandHelper.ResolveExportDirectory(doc, config.Output.OutputRootSubfolder);
+        var exportDir = ExportFolder.Resolve(doc.PathName, config.Output.OutputRootSubfolder);
         var (proceed, drawAnyway, checkCsvPath) = SchematicCommandHelper.RunPreCheckFlow(
             uiDoc,
             build.PreCheck,
             "Electrical SLD",
-            exportDir,
+            exportDir.FolderPath,
             "Electrical_SLD");
 
         if (!proceed)
@@ -85,6 +89,7 @@ public sealed class GenerateElectricalSldCommand : IExternalCommand
             coordinationDisclaimer: SchematicClassifier.CoordinationDisclaimerText,
             checkCsvPath,
             diagnosticsCsvPath: null,
+            exportDir.Note,
             ref message);
     }
 }

@@ -40,3 +40,12 @@ jobs:
       - run: python -m unittest discover -s tests/integrations
       - run: python -m unittest
         working-directory: integrations/cadcraft
+  dialogs:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Open every dialog and check that nothing is cut off
+        run: dotnet run --project tests/AcmvDoc.DialogCheck -c Release -- dialog-screenshots

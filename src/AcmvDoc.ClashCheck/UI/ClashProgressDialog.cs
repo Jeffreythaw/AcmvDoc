@@ -1,6 +1,6 @@
 using System.Drawing;
 using System.Windows.Forms;
-using WinFormsColor = System.Drawing.Color;
+using AcmvDoc.Dialogs;
 
 namespace AcmvDoc.ClashCheck.UI;
 
@@ -8,7 +8,7 @@ namespace AcmvDoc.ClashCheck.UI;
 /// Modeless progress window with a Cancel button pumped during long clash runs on the Revit UI thread.
 /// Cancelling stops evaluation gracefully and records all remaining unchecked elements as NotChecked.
 /// </summary>
-public sealed class ClashProgressDialog : System.Windows.Forms.Form
+public sealed class ClashProgressDialog : ScaledDialog
 {
     private readonly ProgressBar _progressBar;
     private readonly Label _lblStatus;
@@ -18,45 +18,12 @@ public sealed class ClashProgressDialog : System.Windows.Forms.Form
     public CancellationToken Token => _cts.Token;
 
     public ClashProgressDialog()
+        : base("ACMV Clash Check - Running...", new Size(520, 190), new Size(300, 60))
     {
-        Text = "ACMV Clash Check - Running...";
-        Width = 480;
-        Height = 165;
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = false;
-        MinimizeBox = false;
         ControlBox = false;
-        StartPosition = FormStartPosition.CenterScreen;
-        Font = new Font("Segoe UI", 9.0f);
-        BackColor = WinFormsColor.White;
-
-        _lblStatus = new Label
-        {
-            Text = "Preparing clash check...",
-            Left = 16,
-            Top = 16,
-            Width = 432,
-            Height = 24
-        };
-
-        _progressBar = new ProgressBar
-        {
-            Left = 16,
-            Top = 46,
-            Width = 432,
-            Height = 22,
-            Minimum = 0,
-            Maximum = 100
-        };
-
-        _btnCancel = new Button
-        {
-            Text = "Cancel (mark remaining Not Checked)",
-            Left = 218,
-            Top = 82,
-            Width = 230,
-            Height = 30
-        };
+        _lblStatus = Ui.Text("Preparing clash check...");
+        _progressBar = new ProgressBar { Height = 22, Minimum = 0, Maximum = 100 };
+        _btnCancel = Ui.Button("Cancel (mark remaining Not Checked)");
         _btnCancel.Click += (_, _) =>
         {
             _btnCancel.Enabled = false;
@@ -64,7 +31,7 @@ public sealed class ClashProgressDialog : System.Windows.Forms.Form
             _cts.Cancel();
         };
 
-        Controls.AddRange([_lblStatus, _progressBar, _btnCancel]);
+        SetContent(Ui.Rows((_lblStatus, 0), (_progressBar, 0), (new Panel(), 100)), Ui.Footer([], [_btnCancel]));
     }
 
     public void ReportProgress(int current, int total, string statusText)
