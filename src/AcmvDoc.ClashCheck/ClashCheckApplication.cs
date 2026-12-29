@@ -34,7 +34,8 @@ public sealed class ClashCheckApplication : IExternalApplication
             }
             catch (Exception) when (!string.Equals(tabName, DefaultTabName, StringComparison.Ordinal))
             {
-                panel = CreateOrGetPanel(application, DefaultTabName);
+                tabName = DefaultTabName;
+                panel = CreateOrGetPanel(application, tabName);
             }
 
             var btnClash = new PushButtonData(
@@ -48,6 +49,7 @@ public sealed class ClashCheckApplication : IExternalApplication
             };
 
             panel.AddItem(btnClash);
+            AcmvDoc.Updates.UpdateRibbon.TryAdd(application, tabName);
             return Result.Succeeded;
         }
         catch (Exception ex)

@@ -18,6 +18,9 @@ public sealed class AcmvDocConfig
     public OutputConfig Output { get; set; } = new();
     public SchematicConfig Schematic { get; set; } = SchematicConfig.CreateDefault();
     public ClashCheckConfig ClashCheck { get; set; } = ClashCheckConfig.CreateDefault();
+    /// <summary>Look for a newer release on GitHub once a day when Revit starts.</summary>
+    public bool CheckForUpdates { get; set; } = true;
+    public ModelCheckConfig ModelCheck { get; set; } = ModelCheckConfig.CreateDefault();
 }
 
 public sealed class RgbColor

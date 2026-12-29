@@ -1,6 +1,7 @@
 {
   "SchemaVersion": "1.0",
   "StandardReference": "Singapore CP 83 (ACMV/MEP Layering) + ISO/CTB ACI Pen Table",
+  "CheckForUpdates": true,
   "ViewTemplate": {
     "TemplateName": "ACMV_Documentation",
     "DisplayStyle": "HiddenLine",
@@ -478,5 +479,41 @@
     "ClusterDistanceMm": 500.0,
     "SectionBoxPaddingMm": 500.0,
     "ClashViewName": "ACMV_Clash"
+  },
+  "ModelCheck": {
+    "MinElbowRadiusRatio": 1.5,
+    "CheckPipeElbows": false,
+    "MaxAspectRatio": 4.0,
+    "SizeMismatchToleranceMm": 1.0,
+    "DisconnectedGapMm": 50.0,
+    "MaxLevelOffsetMm": 6000.0,
+    "DuplicatePositionToleranceMm": 5.0,
+    "DuplicateSizeToleranceMm": 5.0,
+    "SectionBoxPaddingMm": 500.0,
+    "CheckViewName": "ACMV_ModelCheck",
+    "AllowedFamilyTypes": [],
+    "RequiredParametersByCategory": {
+      "OST_MechanicalEquipment": ["Mark", "Type Mark"],
+      "OST_DuctTerminal": ["Mark", "Type Mark"],
+      "OST_DuctAccessory": ["Mark"],
+      "OST_PipeAccessory": ["Mark"]
+    },
+    "InsulatedSystemClassifications": [
+      "Supply Air",
+      "Return Air",
+      "Hydronic Supply",
+      "Hydronic Return"
+    ],
+    "MinDuctInsulationThicknessMm": null,
+    "MinPipeInsulationThicknessMm": null,
+    "TaggableCategories": [
+      "OST_DuctCurves",
+      "OST_PipeCurves",
+      "OST_DuctTerminal",
+      "OST_MechanicalEquipment",
+      "OST_DuctAccessory",
+      "OST_PipeAccessory"
+    ],
+    "AllowedMaterials": []
   }
 }

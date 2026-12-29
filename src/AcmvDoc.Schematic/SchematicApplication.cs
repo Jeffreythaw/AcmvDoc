@@ -35,7 +35,8 @@ public sealed class SchematicApplication : IExternalApplication
             catch (Exception) when (!string.Equals(tabName, DefaultTabName, StringComparison.Ordinal))
             {
                 // Fall back to default "ACMV" if custom tab collides with a built-in Revit tab or fails API validation.
-                panel = CreateOrGetPanel(application, DefaultTabName);
+                tabName = DefaultTabName;
+                panel = CreateOrGetPanel(application, tabName);
             }
 
             var btnMep = new PushButtonData(
@@ -71,6 +72,7 @@ public sealed class SchematicApplication : IExternalApplication
             panel.AddItem(btnMep);
             panel.AddItem(btnSld);
             panel.AddItem(btnBms);
+            AcmvDoc.Updates.UpdateRibbon.TryAdd(application, tabName);
 
             return Result.Succeeded;
         }

@@ -369,7 +369,8 @@ public static class AcmvDocConfigDefaults
                 FileNamePattern = "{SheetNumber}_{SheetName}_{Revision}"
             },
             Schematic = SchematicConfig.CreateDefault(),
-            ClashCheck = ClashCheckConfig.CreateDefault()
+            ClashCheck = ClashCheckConfig.CreateDefault(),
+            ModelCheck = ModelCheckConfig.CreateDefault()
         };
     }
 }

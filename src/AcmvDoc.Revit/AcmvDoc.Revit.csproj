@@ -9,7 +9,7 @@
     <PlatformTarget>x64</PlatformTarget>
     <RootNamespace>AcmvDoc.Revit</RootNamespace>
     <AssemblyName>AcmvDoc.Revit</AssemblyName>
-    <Version>0.3.0</Version>
+    <Version>0.4.0</Version>
     <Deterministic>true</Deterministic>
     <PathMap>$(MSBuildProjectDirectory)=/src/AcmvDoc.Revit</PathMap>
     <Configurations>Debug R25;Release R25;Debug R26;Release R26</Configurations>
@@ -68,4 +68,7 @@
     <None Include="..\..\manifests\AcmvDoc.addin" Link="AcmvDoc.addin" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../Shared/UpdateRibbon.cs" Link="Shared/UpdateRibbon.cs" />
+  </ItemGroup>
 </Project>

@@ -114,11 +114,19 @@ public static class AcmvDocConfigLoader
             return new ConfigLoadResult { Errors = ["Deserialized configuration is null."] };
         }
 
-        // Backward compatibility with v0.1.0 / v0.2.0 user configs that predate newer sections.
+        // Backward compatibility with v0.1.0 / v0.2.0 / v0.3.0 user configs that predate newer sections.
         config.Schematic ??= SchematicConfig.CreateDefault();
         config.ClashCheck ??= ClashCheckConfig.CreateDefault();
         if (string.IsNullOrWhiteSpace(config.ClashCheck.ClashViewName))
             config.ClashCheck.ClashViewName = "ACMV_Clash";
+        config.ModelCheck ??= ModelCheckConfig.CreateDefault();
+        if (string.IsNullOrWhiteSpace(config.ModelCheck.CheckViewName))
+            config.ModelCheck.CheckViewName = "ACMV_ModelCheck";
+        config.ModelCheck.AllowedFamilyTypes ??= new List<string>();
+        config.ModelCheck.RequiredParametersByCategory ??= ModelCheckConfig.CreateDefaultRequiredParameters();
+        config.ModelCheck.InsulatedSystemClassifications ??= new List<string>();
+        config.ModelCheck.TaggableCategories ??= ModelCheckConfig.CreateDefault().TaggableCategories;
+        config.ModelCheck.AllowedMaterials ??= new List<string>();
 
         var errors = Validate(config);
         return new ConfigLoadResult
@@ -260,6 +268,43 @@ public static class AcmvDocConfigLoader
 
             if (string.IsNullOrWhiteSpace(config.ClashCheck.ClashViewName))
                 errors.Add("ClashCheck.ClashViewName is required.");
+        }
+
+        if (config.ModelCheck is not null)
+        {
+            var mc = config.ModelCheck;
+            if (mc.MinElbowRadiusRatio <= 0)
+                errors.Add($"ModelCheck.MinElbowRadiusRatio ({mc.MinElbowRadiusRatio}) must be > 0.");
+
+            if (mc.MaxAspectRatio < 1.0)
+                errors.Add($"ModelCheck.MaxAspectRatio ({mc.MaxAspectRatio}) must be >= 1.0.");
+
+            if (mc.SizeMismatchToleranceMm < 0)
+                errors.Add($"ModelCheck.SizeMismatchToleranceMm ({mc.SizeMismatchToleranceMm}) must be >= 0.");
+
+            if (mc.DisconnectedGapMm < 0)
+                errors.Add($"ModelCheck.DisconnectedGapMm ({mc.DisconnectedGapMm}) must be >= 0.");
+
+            if (mc.MaxLevelOffsetMm < 0)
+                errors.Add($"ModelCheck.MaxLevelOffsetMm ({mc.MaxLevelOffsetMm}) must be >= 0.");
+
+            if (mc.DuplicatePositionToleranceMm < 0)
+                errors.Add($"ModelCheck.DuplicatePositionToleranceMm ({mc.DuplicatePositionToleranceMm}) must be >= 0.");
+
+            if (mc.DuplicateSizeToleranceMm < 0)
+                errors.Add($"ModelCheck.DuplicateSizeToleranceMm ({mc.DuplicateSizeToleranceMm}) must be >= 0.");
+
+            if (mc.SectionBoxPaddingMm < 0)
+                errors.Add($"ModelCheck.SectionBoxPaddingMm ({mc.SectionBoxPaddingMm}) must be >= 0.");
+
+            if (mc.MinDuctInsulationThicknessMm is < 0)
+                errors.Add($"ModelCheck.MinDuctInsulationThicknessMm ({mc.MinDuctInsulationThicknessMm}) must be >= 0.");
+
+            if (mc.MinPipeInsulationThicknessMm is < 0)
+                errors.Add($"ModelCheck.MinPipeInsulationThicknessMm ({mc.MinPipeInsulationThicknessMm}) must be >= 0.");
+
+            if (string.IsNullOrWhiteSpace(mc.CheckViewName))
+                errors.Add("ModelCheck.CheckViewName is required.");
         }
 
         return errors;

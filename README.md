@@ -1,32 +1,34 @@
 # AcmvDoc
 
-> **v0.3.0 pre-release. The installer and add-ins (Documentation & Export, Schematic, and Clash Check) have not been tested in Windows Revit.** Test on a copy of a model before issuing drawings or coordination reports. AutoCAD plot output, generated schematics, and clash findings also need visual and engineering verification.
+> **v0.4.0 pre-release. The installer and add-ins (Documentation & Export, Schematic, Clash Check, and Model Check) have not been tested in Windows Revit.** Test on a copy of a model before issuing drawings or QA/coordination reports. AutoCAD plot output, generated schematics, clash findings, and model check reports also need visual and engineering verification.
 
-AcmvDoc uses [one ACMV preset](config/acmv-doc-config.json) for Revit documentation, CP 83 export, automated schematic drafting, and ACMV clash checking. Check project layer requirements, symbol mappings, clash tolerances, and the Revit line weight table before issuing deliverables.
+AcmvDoc uses [one ACMV preset](config/acmv-doc-config.json) for Revit documentation, CP 83 export, automated schematic drafting, ACMV clash checking, and report-only ACMV model QA checking. Check project layer requirements, symbol mappings, clash tolerances, model check thresholds, and the Revit line weight table before issuing deliverables.
 
 ## Windows installation
 
-Close Revit. Download `AcmvDoc-Setup-0.3.0.exe` from the release assets, double-click it, and choose the add-in component(s) per detected Revit version (2025 and/or 2026):
+Close Revit. Download `AcmvDoc-Setup-0.4.0.exe` from the release assets, double-click it, and choose the add-in component(s) per detected Revit version (2025 and/or 2026):
 
 - **Documentation & Export** (`AcmvDoc.addin` / `AcmvDoc.Revit.dll`): View Template setup, Vector PDF + CP 83 DWG batch export, Drawing Register, and Config Folder commands.
 - **Schematic** (`AcmvDoc.Schematic.addin` / `AcmvDoc.Schematic.dll`): Pre-check and Drafting View generator with **MEP Schematic**, **Electrical SLD**, and **BMS Schematic** commands under the **Schematic** panel.
 - **Clash Check** (`AcmvDoc.ClashCheck.addin` / `AcmvDoc.ClashCheck.dll`): ACMV clash & clearance checker with pre-check verification, link alignment gating, coverage reporting, dedicated `ACMV_Clash` 3D isolation, local project status tracking, and formula-safe CSV export under the **Clash Check** panel.
+- **Model Check** (`AcmvDoc.ModelCheck.addin` / `AcmvDoc.ModelCheck.dll`): Report-only ACMV model QA checker with 12 configurable rules, per-rule coverage reporting, dedicated `ACMV_ModelCheck` 3D zoom, local project status tracking, and formula-safe CSV export under the **Model Check** panel.
 
-All three components are selected by default and at least one component must be chosen. Any single component works independently when installed alone; when installed together, they share the same ribbon tab configured in `%AppData%\AcmvDoc\tab-name.txt` (default `ACMV`) regardless of load order and share a single aligned copy of `AcmvDoc.Core.dll` and `Nice3point.Revit.Extensions.dll` per Revit version.
+All four components are selected by default and at least one component must be chosen. Any single component works independently when installed alone; when installed together, they share the same ribbon tab configured in `%AppData%\AcmvDoc\tab-name.txt` (default `ACMV`) regardless of load order and share a single aligned copy of `AcmvDoc.Core.dll` and `Nice3point.Revit.Extensions.dll` per Revit version.
 
 ### Modify, upgrade, uninstall, and silent install
 
-- **Modify**: Re-run `AcmvDoc-Setup-0.3.0.exe` to see currently installed components, add missing ones, or uncheck components to remove them.
-- **Upgrade from v0.1.0 / v0.2.0**: Run `AcmvDoc-Setup-0.3.0.exe` directly over v0.1.0 or v0.2.0. Existing assemblies are upgraded in place, `%AppData%\AcmvDoc\` is preserved, and existing `acmv-doc-config.json` files without newer sections automatically use built-in defaults.
+- **Modify**: Re-run `AcmvDoc-Setup-0.4.0.exe` to see currently installed components, add missing ones, or uncheck components to remove them.
+- **Upgrade from v0.1.0 / v0.2.0 / v0.3.0**: Run `AcmvDoc-Setup-0.4.0.exe` directly over v0.1.0, v0.2.0, or v0.3.0. Previous component choices are preserved, newly added components are preselected for active Revit versions, `%AppData%\AcmvDoc\` is preserved, and existing `acmv-doc-config.json` files without newer sections automatically use built-in defaults.
 - **Uninstall**: Uninstall via Windows Installed Apps or `%LocalAppData%\AcmvDoc\Uninstall.exe`. Editable settings (`acmv-doc-config.json`, `CTB_Mapping_Guide.csv`, `tab-name.txt`) in `%AppData%\AcmvDoc\` are never deleted.
 - **Silent install examples**:
 
 ```bat
-AcmvDoc-Setup-0.3.0.exe /S
-AcmvDoc-Setup-0.3.0.exe /S /COMPONENTS=doc
-AcmvDoc-Setup-0.3.0.exe /S /COMPONENTS=schematic /REVIT=2026
-AcmvDoc-Setup-0.3.0.exe /S /COMPONENTS=clash /REVIT=2025
-AcmvDoc-Setup-0.3.0.exe /S /COMPONENTS=doc,schematic,clash /REVIT=2025,2026 /TABNAME=ACMV
+AcmvDoc-Setup-0.4.0.exe /S
+AcmvDoc-Setup-0.4.0.exe /S /COMPONENTS=doc
+AcmvDoc-Setup-0.4.0.exe /S /COMPONENTS=schematic /REVIT=2026
+AcmvDoc-Setup-0.4.0.exe /S /COMPONENTS=clash /REVIT=2025
+AcmvDoc-Setup-0.4.0.exe /S /COMPONENTS=model /REVIT=2025,2026
+AcmvDoc-Setup-0.4.0.exe /S /COMPONENTS=all /REVIT=2025,2026 /TABNAME=ACMV
 ```
 
 ## Schematic add-in (`Schematic` panel)
@@ -63,6 +65,10 @@ All three schematic commands run a **pre-check before opening any Revit transact
 - Auto-generates a BMS Points CSV template populated with selected equipment (`AHU`, `FCU`, `Pump`, `Fan`, `Chiller`), then parses user-filled `AI` / `AO` / `DI` / `DO` rows strictly to draw **Controller → Equipment → Points** without fabricating any point absent from the CSV.
 - Stamps **`For coordination only - to be verified by responsible engineer`** on the view.
 
+## Updates
+
+Each installed add-in shows an **Updates** panel on the shared tab. Once a day, when Revit starts, it asks GitHub for the latest release. When a newer one exists, the button changes to `Update vX.Y.Z` and a message appears once, with a link to the [download page](https://github.com/Jeffreythaw/AcmvDoc/releases/latest). Nothing is downloaded or installed by itself, and no model, project or user data is sent. To turn the daily check off, set `"CheckForUpdates": false` in `%AppData%\AcmvDoc\acmv-doc-config.json`. Versions before 0.4.0 do not have this and must be updated by hand.
+
 ## Clash Check add-in (`Clash Check` panel)
 
 Checks selectable **ACMV services** (ducts, duct fittings/accessories, air terminals, flex ducts, ACMV pipes, pipe fittings/accessories, mechanical equipment) against selectable **target categories** (structural framing, columns, floors, walls, ceilings, sprinklers, cable trays, conduits, other pipes, and Generic Models) across the host model and selected `RevitLinkInstance` links, scoped to **Whole Model**, **Active View**, or **Selected Level(s)**. **The add-in never moves or edits ducts, pipes, or any model geometry.**
@@ -93,11 +99,37 @@ Checks selectable **ACMV services** (ducts, duct fittings/accessories, air termi
 
 > **Important limitation:** This tool can only evaluate geometry modeled in Revit. Unmodeled elements (hangers, supports, brackets, access clearances, flanges, valves/fittings omitted from the model) and site as-built deviations are unknown to this tool and must still be verified during coordination and on site.
 
+## Model Check add-in (`Model Check` panel)
+
+**Report-only QA checker:** The Model Check add-in never edits, moves, or auto-fixes model elements. The only allowed project changes are the add-in-owned 3D inspection view (`ACMV_ModelCheck`) and local review statuses stored in `ProjectInformation` Extensible Storage.
+
+### Rules (configurable in `ModelCheck` section of `acmv-doc-config.json`)
+
+1. **FAMILY**: Checks family/type against `AllowedFamilyTypes` (empty by default -> `Not checked`, never a pass) and flags Generic Models or in-place families used as ACMV parts.
+2. **ELBOW**: Computes centreline radius from connector axes (`R = L / tan(turning angle / 2)`) divided by duct width in the plane of the bend (or round diameter); default minimum ratio `1.5`. Unequal `L`, non-meeting axes, or missing data report `Uncertain`. Square/mitred elbows report `Uncertain` (`check turning vanes`). Pipe elbows are off by default (`CheckPipeElbows: false`). A family with straight necks before the bend measures larger than its real radius, so check such families by eye.
+3. **SIZE**: Checks fitting connector size against connected duct/pipe, flags aspect ratios above `4.0:1` as `Warning`, and flags zero or missing sizes.
+4. **CONNECTION**: Checks open HVAC and piping connectors; pairs of open connectors within `50.0 mm` (configurable) are reported separately as likely disconnected.
+5. **SYSTEM**: Checks none/undefined system classifications, missing system names, and conflicting classifications joined across non-equipment elements.
+6. **FLOW**: Checks air terminals for zero/missing airflow (converted via `UnitUtils`, never parsed from formatted text) and missing duct connection.
+7. **PARAMETER**: Checks configured required parameters per category across both instance and type, separating `does not exist` (`Error`) from `empty` (`Warning`).
+8. **INSULATION**: Checks missing insulation only for classifications listed in config (default `Supply Air`, `Return Air`, `Hydronic Supply`, `Hydronic Return`) and checks minimum thickness only when supplied in config.
+9. **LEVEL**: Checks missing reference levels and vertical offsets over `6000.0 mm` (configurable) from `Level.ProjectElevation`.
+10. **TAG**: Checks untagged visible ACMV elements in user-chosen plan views (supports multi-reference tags via `IndependentTag.GetTaggedElementIds()`). Reports `Not checked` if no plan view is chosen.
+11. **DUPLICATE**: Reuses Core duplicate detection to flag co-located same-category, same-size duplicates.
+12. **MATERIAL**: Flags missing material where a material parameter exists; checks `AllowedMaterials` only when supplied (otherwise `Not checked`).
+
+### Coverage, scope, UI, and CSV export
+
+- **Four result classes**: `Error`, `Warning`, `Uncertain`, and `Not checked`.
+- **Coverage first**: Displays per-rule coverage with reasons at the top of both the results window and CSV report. Never reports `"no issues"` when any selected rule or element was not checked, when the scope is empty, when links are unloaded or worksets are closed, or when cancelled mid-run.
+- **Scope & exclusions**: Default scope is the Host model; linked models are optional. Supports **Whole Model**, **Active View**, and **Selected Level(s)** (matching link levels by name or `ProjectElevation`). Demolished elements and non-primary design options are skipped and counted in the report.
+- **Grouping, navigation, status, and CSV**: Groups findings by same rule + same family/type, supports filtering, host element selection, 3D zoom in `ACMV_ModelCheck`, `New` / `Reviewed` / `Accepted` statuses (reason required for `Accepted`; auto-resets to `New` when measured values change), and Excel formula-safe CSV export.
+
 ## Application support
 
 | Application | Available | Limits |
 | --- | --- | --- |
-| Revit 2025 / 2026 | View template, sheet PDF & CP 83 DWG, CSV register, MEP/SLD/BMS Schematics + Pre-Check, ACMV Clash Check | Windows host verification pending. Some 3D/shaded views may rasterize. Unmodeled/site items cannot be checked. |
+| Revit 2025 / 2026 | View template, sheet PDF & CP 83 DWG, CSV register, MEP/SLD/BMS Schematics + Pre-Check, ACMV Clash Check, ACMV Model Check (report-only) | Windows host verification pending. Some 3D/shaded views may rasterize. Unmodeled/site items cannot be checked. |
 | Blender with Bonsai | IFC materials, classification CSV and SVG CSS | No sheet PDF or DWG export |
 | FreeCAD | IFC styling, Draft layers, plan DXF, PDF and CSV | Requires a separate preset copy or environment variable |
 | CADCraft | Metric DXF template, layer updates and CLI generation | No in-app extension. Existing entity overrides remain. |
@@ -123,13 +155,13 @@ python3 -m unittest discover -s tests/integrations
 bash scripts/build-installer.sh
 ```
 
-The installer is written to `dist/AcmvDoc-Setup-0.3.0.exe`. CI skips the CADCraft CLI test when the app is absent. Blender and FreeCAD host checks live under `tests/integrations/run_*_e2e.py` and require the corresponding applications.
+The installer is written to `dist/AcmvDoc-Setup-0.4.0.exe`. CI skips the CADCraft CLI test when the app is absent. Blender and FreeCAD host checks live under `tests/integrations/run_*_e2e.py` and require the corresponding applications.
 
 ## Licensing
 
 [MIT](LICENSE) applies to AcmvDoc except the [Blender extension](integrations/blender/acmv_doc/blender_manifest.toml), distributed under [GPL-3.0-or-later](integrations/blender/acmv_doc/COPYING). Shared preset data remains MIT. Distribute the extension with its corresponding source and licenses.
 
-The installer includes `Nice3point.Revit.Extensions` 2025.2.6 / 2026.1.6 under [MIT](NOTICE.txt). Autodesk Revit API assemblies are compile-time references supplied at runtime by Revit. The Schematic and Clash Check UIs use the .NET 8 Windows Desktop (`System.Windows.Forms`) runtime shipped with Revit 2025 / 2026 (no additional runtime NuGet packages). The CADCraft helper uses separately installed `ezdxf` (MIT). `Microsoft.NET.Test.Sdk` (MIT) and `xUnit` and its Visual Studio runner (Apache-2.0) are test dependencies. Host applications and Bonsai are installed separately.
+The installer includes `Nice3point.Revit.Extensions` 2025.2.6 / 2026.1.6 under [MIT](NOTICE.txt). Autodesk Revit API assemblies are compile-time references supplied at runtime by Revit. The Schematic, Clash Check, and Model Check UIs use the .NET 8 Windows Desktop (`System.Windows.Forms`) runtime shipped with Revit 2025 / 2026 (no additional runtime NuGet packages). The CADCraft helper uses separately installed `ezdxf` (MIT). `Microsoft.NET.Test.Sdk` (MIT) and `xUnit` and its Visual Studio runner (Apache-2.0) are test dependencies. Host applications and Bonsai are installed separately.
 
 ## ACI Color ID -> Lineweight (mm) -> CP 83 Layer -> System Mapping Table
 

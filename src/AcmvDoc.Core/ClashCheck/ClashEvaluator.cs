@@ -336,76 +336,42 @@ public static class ClashEvaluator
         IReadOnlyList<GridLineSnapshot> hostGrids,
         ClashCheckConfig cfg)
     {
-        var duplicates = new List<ClashDuplicateFinding>();
-        var posTol = Math.Max(0.0, cfg.DuplicatePositionToleranceMm);
-        var sizeTol = Math.Max(0.0, cfg.DuplicateSizeToleranceMm);
+        var pairs = DuplicateDetector.FindDuplicates(
+            elements,
+            e => e.BoundingBoxMm is null
+                ? null
+                : new DuplicateCandidate(
+                    ClashKeyGenerator.NormalizeModelKey(e.ModelKey),
+                    e.UniqueId,
+                    e.CategoryKey,
+                    e.SizeDisplay,
+                    e.NominalSizeMm,
+                    e.BoundingBoxMm),
+            cfg.DuplicatePositionToleranceMm,
+            cfg.DuplicateSizeToleranceMm);
 
-        // Sorted by MinX so each element is only compared with its close neighbours
-        var sorted = elements
-            .Where(e => e.BoundingBoxMm is not null)
-            .OrderBy(e => e.BoundingBoxMm!.MinX)
-            .ToList();
-        var maxMinXOffset = posTol + sizeTol + BoundaryEpsilonMm;
-
-        for (var i = 0; i < sorted.Count; i++)
+        var duplicates = new List<ClashDuplicateFinding>(pairs.Count);
+        foreach (var pair in pairs)
         {
-            var a = sorted[i];
+            var a = pair.First;
+            var b = pair.Second;
+            var level = !string.IsNullOrWhiteSpace(a.LevelName) ? a.LevelName.Trim() : "Unassigned";
+            var grid = ClashGroupingEngine.FindNearestGridLabel(pair.RegionBoxMm, hostGrids);
 
-            for (var j = i + 1; j < sorted.Count; j++)
-            {
-                var b = sorted[j];
-                if (b.BoundingBoxMm!.MinX - a.BoundingBoxMm!.MinX > maxMinXOffset)
-                    break;
-
-                if (!string.Equals(a.CategoryKey, b.CategoryKey, StringComparison.OrdinalIgnoreCase))
-                    continue;
-
-                if (!SizesMatch(a, b, sizeTol))
-                    continue;
-
-                var centerDist = a.BoundingBoxMm.CenterDistanceTo(b.BoundingBoxMm);
-                if (centerDist > posTol + BoundaryEpsilonMm)
-                    continue;
-
-                var boxSizeDiff = Math.Max(
-                    Math.Abs(a.BoundingBoxMm.SizeX - b.BoundingBoxMm.SizeX),
-                    Math.Max(
-                        Math.Abs(a.BoundingBoxMm.SizeY - b.BoundingBoxMm.SizeY),
-                        Math.Abs(a.BoundingBoxMm.SizeZ - b.BoundingBoxMm.SizeZ)));
-
-                if (boxSizeDiff > sizeTol + BoundaryEpsilonMm)
-                    continue;
-
-                var region = a.BoundingBoxMm.Union(b.BoundingBoxMm);
-                var level = !string.IsNullOrWhiteSpace(a.LevelName) ? a.LevelName.Trim() : "Unassigned";
-                var grid = ClashGroupingEngine.FindNearestGridLabel(region, hostGrids);
-
-                duplicates.Add(new ClashDuplicateFinding(
-                    DuplicateKey: ClashKeyGenerator.BuildClashKey(a, b),
-                    LevelName: level,
-                    GridLocation: grid,
-                    CategoryDisplayName: a.CategoryDisplayName,
-                    SizeDisplay: string.IsNullOrWhiteSpace(a.SizeDisplay) ? b.SizeDisplay : a.SizeDisplay,
-                    ElementA: a,
-                    ElementB: b,
-                    CenterOffsetMm: Math.Round(centerDist, 1),
-                    RegionBoxMm: region,
-                    Details: $"Duplicate {a.CategoryDisplayName} ({a.SizeDisplay}) at same location (center offset {centerDist:0.0} mm)."));
-            }
+            duplicates.Add(new ClashDuplicateFinding(
+                DuplicateKey: ClashKeyGenerator.BuildClashKey(a, b),
+                LevelName: level,
+                GridLocation: grid,
+                CategoryDisplayName: a.CategoryDisplayName,
+                SizeDisplay: string.IsNullOrWhiteSpace(a.SizeDisplay) ? b.SizeDisplay : a.SizeDisplay,
+                ElementA: a,
+                ElementB: b,
+                CenterOffsetMm: pair.CenterOffsetMm,
+                RegionBoxMm: pair.RegionBoxMm,
+                Details: $"Duplicate {a.CategoryDisplayName} ({a.SizeDisplay}) at same location (center offset {pair.CenterOffsetMm:0.0} mm)."));
         }
 
         return duplicates;
-    }
-
-    private static bool SizesMatch(ClashElementSnapshot a, ClashElementSnapshot b, double sizeTolMm)
-    {
-        if (a.NominalSizeMm.HasValue && b.NominalSizeMm.HasValue)
-            return Math.Abs(a.NominalSizeMm.Value - b.NominalSizeMm.Value) <= sizeTolMm + BoundaryEpsilonMm;
-
-        if (!string.IsNullOrWhiteSpace(a.SizeDisplay) && !string.IsNullOrWhiteSpace(b.SizeDisplay))
-            return string.Equals(a.SizeDisplay.Trim(), b.SizeDisplay.Trim(), StringComparison.OrdinalIgnoreCase);
-
-        return true;
     }
 
     private static bool AreDirectlyConnected(ClashElementSnapshot a, ClashElementSnapshot b)

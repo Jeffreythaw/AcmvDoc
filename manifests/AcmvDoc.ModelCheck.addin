@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RevitAddIns>
+  <AddIn Type="Application">
+    <Name>ACMV Model Check</Name>
+    <Assembly>AcmvDoc\AcmvDoc.ModelCheck.dll</Assembly>
+    <AddInId>2E6B8A43-7D1F-4C92-B835-9A4E1F6C3D82</AddInId>
+    <FullClassName>AcmvDoc.ModelCheck.ModelCheckApplication</FullClassName>
+    <VendorId>ACMVDOC</VendorId>
+    <VendorDescription>AcmvDoc contributors - ACMV Model Check Add-in</VendorDescription>
+  </AddIn>
+</RevitAddIns>
