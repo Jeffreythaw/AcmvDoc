@@ -12,15 +12,35 @@ public sealed record ViewTemplateApplyReport(
     int NonAcmvCategoriesMuted,
     int ViewsUpdated,
     int LinkInstancesToned,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    IReadOnlyList<string> UpdatedViewNames,
+    int TotalDuctPipeElementsInTargetViews,
+    int MatchedHostElements,
+    int MatchedLinkedElements,
+    int MatchedFilterCount,
+    IReadOnlyDictionary<string, int> FilterMatchCounts,
+    IReadOnlyList<string> SampleUnmatchedSystems)
+{
+    public int TotalMatchedElements => MatchedHostElements + MatchedLinkedElements;
+}
 
 /// <summary>
 /// Creates/updates the Singapore ACMV View Template (ACMV_Documentation),
 /// ParameterFilterElement view filters, non-ACMV MEP category toning,
 /// vector-PDF-safe display flags, and RevitLinkInstance halftone overrides.
+/// Counts how many host and linked duct/pipe elements in target views each ACMV filter matches
+/// so the command can report truthfully when nothing changed visually.
 /// </summary>
 public sealed class ViewTemplateService
 {
+    private static readonly BuiltInCategory[] DuctAndPipeCategories =
+    [
+        BuiltInCategory.OST_DuctCurves,
+        BuiltInCategory.OST_FlexDuctCurves,
+        BuiltInCategory.OST_PipeCurves,
+        BuiltInCategory.OST_FlexPipeCurves
+    ];
+
     public ViewTemplateApplyReport SetupAndApply(
         Document document,
         AcmvDocConfig config,
@@ -36,6 +56,8 @@ public sealed class ViewTemplateService
         var viewsUpdated = 0;
         var linkInstancesToned = 0;
         var templateCreated = false;
+        var configuredFilters = new List<ParameterFilterElement>();
+        var updatedViews = new List<View>();
 
         using var tx = new Transaction(document, "ACMV: Setup & Apply View Template");
         tx.Start();
@@ -51,7 +73,14 @@ public sealed class ViewTemplateService
                 0,
                 0,
                 0,
-                warnings);
+                warnings,
+                Array.Empty<string>(),
+                0,
+                0,
+                0,
+                0,
+                new Dictionary<string, int>(),
+                Array.Empty<string>());
         }
 
         ConfigureVectorSafeTemplateSettings(template, config.ViewTemplate, warnings);
@@ -81,6 +110,7 @@ public sealed class ViewTemplateService
 
                 template.SetFilterVisibility(filter.Id, true);
                 template.SetFilterOverrides(filter.Id, ogs);
+                configuredFilters.Add(filter);
                 filtersConfigured++;
             }
             catch (Autodesk.Revit.Exceptions.ApplicationException ex)
@@ -107,6 +137,7 @@ public sealed class ViewTemplateService
             {
                 view.ViewTemplateId = template.Id;
                 viewsUpdated++;
+                updatedViews.Add(view);
             }
             catch (Exception ex)
             {
@@ -143,14 +174,175 @@ public sealed class ViewTemplateService
         if (tx.Commit() != TransactionStatus.Committed)
             throw new InvalidOperationException("Revit did not save the view template changes.");
 
+        // 5. Count how many host and linked duct/pipe elements in the updated views each ACMV filter matches
+        var matchStats = CountFilterMatchesInViews(document, updatedViews, linkInstances, configuredFilters, warnings);
+
         return new ViewTemplateApplyReport(
-            template.Name,
-            templateCreated,
-            filtersConfigured,
-            nonAcmvCategoriesMuted,
-            viewsUpdated,
-            linkInstancesToned,
-            warnings);
+            TemplateName: template.Name,
+            TemplateCreated: templateCreated,
+            FiltersConfigured: filtersConfigured,
+            NonAcmvCategoriesMuted: nonAcmvCategoriesMuted,
+            ViewsUpdated: viewsUpdated,
+            LinkInstancesToned: linkInstancesToned,
+            Warnings: warnings,
+            UpdatedViewNames: updatedViews.Select(v => v.Name).ToList(),
+            TotalDuctPipeElementsInTargetViews: matchStats.TotalDuctPipeElements,
+            MatchedHostElements: matchStats.MatchedHostElements,
+            MatchedLinkedElements: matchStats.MatchedLinkedElements,
+            MatchedFilterCount: matchStats.MatchedFilterCount,
+            FilterMatchCounts: matchStats.FilterMatchCounts,
+            SampleUnmatchedSystems: matchStats.SampleUnmatchedSystems);
+    }
+
+    private sealed record FilterMatchStats(
+        int TotalDuctPipeElements,
+        int MatchedHostElements,
+        int MatchedLinkedElements,
+        int MatchedFilterCount,
+        IReadOnlyDictionary<string, int> FilterMatchCounts,
+        IReadOnlyList<string> SampleUnmatchedSystems);
+
+    private static FilterMatchStats CountFilterMatchesInViews(
+        Document document,
+        IReadOnlyList<View> updatedViews,
+        IReadOnlyList<RevitLinkInstance> linkInstances,
+        IReadOnlyList<ParameterFilterElement> configuredFilters,
+        List<string> warnings)
+    {
+        var filterMatchCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var compiledFilters = new List<(string Name, HashSet<long> CategoryIds, ElementFilter? Filter)>(configuredFilters.Count);
+
+        foreach (var pf in configuredFilters)
+        {
+            filterMatchCounts[pf.Name] = 0;
+            try
+            {
+                var catIds = pf.GetCategories().Select(id => id.Value).ToHashSet();
+                var elemFilter = pf.GetElementFilter();
+                compiledFilters.Add((pf.Name, catIds, elemFilter));
+            }
+            catch (Exception ex)
+            {
+                warnings.Add($"Could not evaluate filter '{pf.Name}' matches: {ex.Message}");
+            }
+        }
+
+        var loadedLinks = linkInstances.Where(l => l.GetLinkDocument() is not null).ToList();
+        var seenDuctPipes = new HashSet<(long LinkId, long ElemId)>();
+        var matchedHost = new HashSet<long>();
+        var matchedLinked = new HashSet<(long LinkId, long ElemId)>();
+        var perFilterSeen = compiledFilters.ToDictionary(f => f.Name, _ => new HashSet<(long LinkId, long ElemId)>(), StringComparer.OrdinalIgnoreCase);
+        var sampleSystems = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void EvaluateElements(long linkInstanceId, IEnumerable<Element> elements)
+        {
+            foreach (var elem in elements)
+            {
+                if (elem.Category is null)
+                    continue;
+
+                var elemKey = (linkInstanceId, elem.Id.Value);
+                seenDuctPipes.Add(elemKey);
+
+                var catIdVal = elem.Category.Id.Value;
+                var elemMatchedAny = false;
+
+                foreach (var (name, catIds, elemFilter) in compiledFilters)
+                {
+                    if (!catIds.Contains(catIdVal))
+                        continue;
+
+                    var passes = false;
+                    try
+                    {
+                        passes = elemFilter is null || elemFilter.PassesFilter(elem);
+                    }
+                    catch (Exception)
+                    {
+                        passes = false;
+                    }
+
+                    if (!passes)
+                        continue;
+
+                    elemMatchedAny = true;
+                    perFilterSeen[name].Add(elemKey);
+                }
+
+                if (elemMatchedAny)
+                {
+                    if (linkInstanceId == 0)
+                        matchedHost.Add(elem.Id.Value);
+                    else
+                        matchedLinked.Add(elemKey);
+                }
+                else if (sampleSystems.Count < 8)
+                {
+                    var label = DescribeElementSystem(elem);
+                    if (!string.IsNullOrWhiteSpace(label))
+                        sampleSystems.Add(label);
+                }
+            }
+        }
+
+        foreach (var view in updatedViews)
+        {
+            try
+            {
+                var hostElements = document.CollectElements(view)
+                    .OfCategories(DuctAndPipeCategories)
+                    .Instances()
+                    .ToElements();
+                EvaluateElements(0, hostElements);
+            }
+            catch (Exception ex)
+            {
+                warnings.Add($"Could not count host ducts/pipes in view '{view.Name}': {ex.Message}");
+            }
+
+            foreach (var link in loadedLinks)
+            {
+                try
+                {
+                    using var linkCollector = new FilteredElementCollector(document, view.Id, link.Id);
+                    var linkedElements = linkCollector
+                        .OfCategories(DuctAndPipeCategories)
+                        .Instances()
+                        .ToElements();
+                    EvaluateElements(link.Id.Value, linkedElements);
+                }
+                catch (Exception ex)
+                {
+                    warnings.Add($"Could not count linked ducts/pipes from '{link.Name}' in view '{view.Name}': {ex.Message}");
+                }
+            }
+        }
+
+        foreach (var (name, set) in perFilterSeen)
+            filterMatchCounts[name] = set.Count;
+
+        var matchedFilterCount = filterMatchCounts.Values.Count(c => c > 0);
+
+        return new FilterMatchStats(
+            TotalDuctPipeElements: seenDuctPipes.Count,
+            MatchedHostElements: matchedHost.Count,
+            MatchedLinkedElements: matchedLinked.Count,
+            MatchedFilterCount: matchedFilterCount,
+            FilterMatchCounts: filterMatchCounts,
+            SampleUnmatchedSystems: sampleSystems.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).Take(6).ToList());
+    }
+
+    private static string DescribeElementSystem(Element elem)
+    {
+        var cls = elem.FindParameter(BuiltInParameter.RBS_SYSTEM_CLASSIFICATION_PARAM)?.AsString()?.Trim();
+        var name = elem.FindParameter(BuiltInParameter.RBS_SYSTEM_NAME_PARAM)?.AsString()?.Trim();
+        var abbr = elem.FindParameter(BuiltInParameter.RBS_DUCT_PIPE_SYSTEM_ABBREVIATION_PARAM)?.AsString()?.Trim();
+
+        var parts = new List<string>(3);
+        if (!string.IsNullOrWhiteSpace(cls)) parts.Add(cls);
+        if (!string.IsNullOrWhiteSpace(name)) parts.Add(name);
+        if (!string.IsNullOrWhiteSpace(abbr)) parts.Add($"abbr:{abbr}");
+        return parts.Count > 0 ? string.Join(" / ", parts) : "(no system assigned)";
     }
 
     private static View? FindOrCreateViewTemplate(
@@ -203,7 +395,6 @@ public sealed class ViewTemplateService
         ViewTemplateConfig vtConfig,
         List<string> warnings)
     {
-        // HiddenLine guarantees vector processing during PDF export (Shaded/Realistic/ConsistentColors force raster fallback)
         template.DisplayStyle = ParseDisplayStyle(vtConfig.DisplayStyle);
         template.DetailLevel = ParseDetailLevel(vtConfig.DetailLevel);
 

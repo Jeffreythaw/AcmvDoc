@@ -74,4 +74,34 @@ public sealed class AcmvDocConfigLoaderTests
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, e => e.Contains("Invalid JSON"));
     }
+
+    [Fact]
+    public void LoadFromJson_ExistingConfigWithOldSldAndBmsKeysLoadsWithoutError()
+    {
+        var defaults = AcmvDocConfigDefaults.CreateDefault();
+        defaults.Schematic.SymbolMappings.Add(new SchematicSymbolRule
+        {
+            Symbol = "Panel",
+            Categories = ["OST_ElectricalEquipment"],
+            Keywords = ["DB"]
+        });
+        defaults.Schematic.SymbolMappings.Add(new SchematicSymbolRule
+        {
+            Symbol = "BmsPoint",
+            Categories = ["OST_GenericModel"],
+            Keywords = ["DDC"]
+        });
+
+        var baseJson = AcmvDocConfigLoader.Serialize(defaults);
+        // Inject legacy top-level and nested SLD/BMS keys as an older user config might contain
+        var withLegacyKeys = baseJson.Insert(baseJson.LastIndexOf('}'), """
+            ,
+            "ElectricalSld": { "DefaultViewName": "ACMV_Electrical_SLD" },
+            "BmsSchematic": { "DefaultViewName": "ACMV_BMS_Schematic" }
+            """);
+
+        var result = AcmvDocConfigLoader.LoadFromJson(withLegacyKeys);
+        Assert.True(result.IsValid, string.Join("; ", result.Errors));
+        Assert.NotNull(result.Config);
+    }
 }

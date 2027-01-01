@@ -27,7 +27,9 @@ public static class ClashCsvWriter
         WriteRow(sb, "Summary", "Scope", $"{report.Options.Scope} ({report.Options.ScopeDescription})");
         WriteRow(sb, "Summary", "Clearance Setting (mm)", report.Options.ClearanceMm.ToString("0.#", CultureInfo.InvariantCulture));
         WriteRow(sb, "Summary", "Coverage Headline", report.Coverage.Headline);
+        WriteRow(sb, "Summary", "Side A other services", report.ExcludedSideACount.ToString(CultureInfo.InvariantCulture));
         WriteRow(sb, "Summary", "Total Elements In Scope", report.Coverage.TotalElementsInScope.ToString(CultureInfo.InvariantCulture));
+        WriteRow(sb, "Summary", "Cleared by bounds only", report.BoundsOnlyCount.ToString(CultureInfo.InvariantCulture));
         WriteRow(sb, "Summary", "Checked Elements", report.Coverage.CheckedElementsCount.ToString(CultureInfo.InvariantCulture));
         WriteRow(sb, "Summary", "Not Checked Elements", report.Coverage.NotCheckedElementsCount.ToString(CultureInfo.InvariantCulture));
         WriteRow(sb, "Summary", "Unloaded Links", report.Coverage.UnloadedLinkCount.ToString(CultureInfo.InvariantCulture));

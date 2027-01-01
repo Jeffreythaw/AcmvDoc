@@ -103,4 +103,20 @@ public static class ModelCheckStatusManager
 
         return (stored.Status, false, stored.UpdatedBy, stored.UpdatedAtUtc, stored.Reason);
     }
+
+    public static void SaveStatuses(ModelCheckStatusStore store, IEnumerable<ModelCheckFinding> findings,
+        ModelCheckReviewStatus status, string user, string reason, DateTimeOffset time,
+        Action<ModelCheckStatusStore> save)
+    {
+        var pending = new ModelCheckStatusStore
+        {
+            SchemaVersion = store.SchemaVersion,
+            Entries = new(store.Entries, store.Entries.Comparer)
+        };
+        foreach (var finding in findings)
+            UpsertStatus(pending, finding, status, user, reason, time);
+
+        save(pending);
+        store.Entries = pending.Entries;
+    }
 }

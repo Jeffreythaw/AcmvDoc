@@ -70,6 +70,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />
+    <Compile Include="../Shared/RibbonIcon.cs" Link="Shared/RibbonIcon.cs" />
+    <EmbeddedResource Include="Icons/*.png;../Shared/Icons/*.png" LogicalName="%(Filename)%(Extension)" />
     <Compile Include="../Shared/UpdateRibbon.cs" Link="Shared/UpdateRibbon.cs" />
     <Compile Include="../Shared/SafeCommand.cs" Link="Shared/SafeCommand.cs" />
     <Compile Include="../Shared/CommandLog.cs" Link="Shared/CommandLog.cs" />

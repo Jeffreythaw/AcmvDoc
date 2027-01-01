@@ -145,6 +145,24 @@ public sealed class ModelCheckWorkflowAndCsvTests
         var f1 = Assert.Single(r1.Findings);
 
         var store = new ModelCheckStatusStore();
+        var batch = new[] { f1, f1 with { FindingKey = "second" } };
+        var calls = 0;
+        void SaveBatch(Action<ModelCheckStatusStore> save) =>
+            ModelCheckStatusManager.SaveStatuses(store, batch, ModelCheckReviewStatus.Accepted,
+                "Reviewer", "Checked", DateTimeOffset.UtcNow, save);
+
+        Assert.Throws<IOException>(() => SaveBatch(_ => throw new IOException()));
+        Assert.Empty(store.Entries);
+        SaveBatch(copy =>
+        {
+            calls++;
+            Assert.Empty(store.Entries);
+            Assert.Equal(2, copy.Entries.Count);
+        });
+        Assert.Equal(1, calls);
+        Assert.Equal(2, store.Entries.Count);
+        store.Entries.Clear();
+
         ModelCheckStatusManager.UpsertStatus(store, f1, ModelCheckReviewStatus.Accepted, "engineer1", "Ceiling void constraint", DateTimeOffset.UtcNow);
 
         // Round-trip serialize/deserialize

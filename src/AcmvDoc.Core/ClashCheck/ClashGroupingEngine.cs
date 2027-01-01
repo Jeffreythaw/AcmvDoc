@@ -80,6 +80,7 @@ public static class ClashGroupingEngine
             .ThenBy(f => f.ClashKey, StringComparer.Ordinal)
             .ToList();
 
+        var index = new ClashBoxIndex(sorted.Select(f => f.ClashBoxMm).ToArray());
         var visited = new bool[sorted.Count];
         var rawClusters = new List<List<ClashFinding>>();
 
@@ -98,11 +99,8 @@ public static class ClashGroupingEngine
                 var currIdx = queue.Dequeue();
                 var curr = sorted[currIdx];
 
-                for (var j = 0; j < sorted.Count; j++)
+                foreach (var j in index.Query(curr.ClashBoxMm.Expand(maxDist), visited))
                 {
-                    if (visited[j])
-                        continue;
-
                     var candidate = sorted[j];
                     if (SharesCause(curr, candidate) && IsNearby(curr, candidate, maxDist))
                     {

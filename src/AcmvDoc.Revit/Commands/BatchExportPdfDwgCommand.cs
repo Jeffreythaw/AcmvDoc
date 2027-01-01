@@ -19,25 +19,34 @@ public sealed class BatchExportPdfDwgCommand : SafeCommand
         var uiDoc = commandData.Application.ActiveUIDocument;
         if (uiDoc is null)
         {
-            message = "Open a Revit project before exporting PDF + DWG pack.";
+            message = "Open a Revit project before exporting PDF + DWG pack. No files were created.";
             return Result.Cancelled;
         }
 
         var doc = uiDoc.Document;
+        if (doc.IsFamilyDocument)
+        {
+            message = "PDF + DWG Export works on Revit project (.rvt) files with sheets, not family files. No files were created.";
+            return Result.Cancelled;
+        }
+
         var loadResult = ConfigPathResolver.LoadActiveConfig(out var configPath);
         if (!loadResult.IsValid || loadResult.Config is null)
         {
+            CommandLog.Write($"{Title}: invalid config at '{configPath}' ({loadResult.Errors.Count} error(s))");
             TaskDialog.Show(
                 "ACMV - Invalid Config",
-                $"Configuration errors in {configPath}:\n\n- {string.Join("\n- ", loadResult.Errors)}");
+                $"No files were exported. Fix the configuration errors in {configPath}:\n\n- {string.Join("\n- ", loadResult.Errors)}");
             return Result.Failed;
         }
 
         var config = loadResult.Config;
         var sheets = SheetTargetResolver.ResolveTargetSheets(uiDoc, out var all);
+        CommandLog.Write($"{Title}: resolved printableSheets={sheets.Count}, allSheets={all}");
+
         if (sheets.Count == 0)
         {
-            TaskDialog.Show("ACMV - No Sheets Found", "No printable sheets were found in the selection or project.");
+            message = "No printable sheets were found in the selection or project. Create a sheet (not a placeholder sheet) and try again. No files were created.";
             return Result.Cancelled;
         }
 
@@ -45,13 +54,14 @@ public sealed class BatchExportPdfDwgCommand : SafeCommand
             return Result.Cancelled;
 
         var exportFolder = ExportFolder.Resolve(doc.PathName, config.Output.OutputRootSubfolder);
-        var stampFolder = DateTimeOffset.Now.ToOffset(TimeSpan.FromHours(8)).ToString("yyyyMMdd_HHmmss");
-        var runDir = Path.Combine(exportFolder.FolderPath, $"{stampFolder}_{Guid.NewGuid():N}");
+        var runDir = ExportFolder.RunPath(exportFolder.FolderPath, DateTimeOffset.Now);
         var pdfDir = Path.Combine(runDir, config.Output.PdfSubfolder);
         var dwgDir = Path.Combine(runDir, config.Output.DwgSubfolder);
 
         Directory.CreateDirectory(pdfDir);
         Directory.CreateDirectory(dwgDir);
+
+        CommandLog.Write($"{Title}: starting export of {sheets.Count} sheet(s), individualPdf={config.PdfExport.ExportIndividualSheets}, combinedPdf={config.PdfExport.ExportCombinedPack}");
 
         var pdfService = new VectorPdfExportService();
         var dwgService = new DwgCp83ExportService();
@@ -95,14 +105,21 @@ public sealed class BatchExportPdfDwgCommand : SafeCommand
 
         var pdfOk = pdfResults.Values.Count(r => r.Succeeded);
         var dwgOk = dwgResults.Values.Count(r => r.Succeeded);
+        var combinedOk = combinedResult is { Succeeded: true };
+        var anyDrawingExported = pdfOk > 0 || dwgOk > 0 || combinedOk;
+
+        CommandLog.Write($"{Title}: finished sheets={sheets.Count}, pdfOk={pdfOk}/{pdfResults.Count}, combinedOk={combinedOk}, dwgOk={dwgOk}/{sheets.Count}");
 
         var summary = new StringBuilder();
-        summary.AppendLine($"Export Folder: {runDir}");
+        summary.AppendLine("Only files were created; no model geometry was changed.");
+        summary.AppendLine($"Where to look (Export Folder): {runDir}");
         if (exportFolder.Note.Length > 0)
             summary.AppendLine(exportFolder.Note);
         summary.AppendLine($"Sheets processed: {sheets.Count}");
         if (config.PdfExport.ExportIndividualSheets)
             summary.AppendLine($"Individual PDFs: {pdfOk}/{sheets.Count} ({(config.PdfExport.AlwaysUseRaster ? "raster" : "vector where possible")}, image quality: {config.PdfExport.RasterQuality})");
+        else
+            summary.AppendLine("Individual PDFs: disabled in acmv-doc-config.json");
         if (combinedResult.HasValue)
         {
             var c = combinedResult.Value;
@@ -123,13 +140,23 @@ public sealed class BatchExportPdfDwgCommand : SafeCommand
 
         File.WriteAllText(Path.Combine(runDir, "Export_Result.txt"), summary.ToString(), Encoding.UTF8);
 
-        if (pdfOk != pdfResults.Count || dwgOk != sheets.Count || combinedResult is { Succeeded: false })
-        {
-            message = summary.ToString();
-            return Result.Failed;
-        }
+        var failed = pdfOk != pdfResults.Count || dwgOk != sheets.Count || combinedResult is { Succeeded: false };
+        var mainInstruction = !anyDrawingExported
+            ? "No PDF or DWG files were exported."
+            : failed
+                ? "Some files failed to export."
+                : "Batch export complete.";
 
-        TaskDialog.Show("ACMV - Batch Export Complete", summary.ToString());
+        using var dialog = new TaskDialog("ACMV - Batch Export")
+        {
+            MainInstruction = mainInstruction,
+            MainContent = summary.ToString(),
+            CommonButtons = TaskDialogCommonButtons.Close
+        };
+        dialog.AddCommandLink(TaskDialogCommandLinkId.CommandLink1, "Open export folder");
+        if (dialog.Show() == TaskDialogResult.CommandLink1)
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(runDir) { UseShellExecute = true });
+
         return Result.Succeeded;
     }
 }

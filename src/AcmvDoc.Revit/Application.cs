@@ -8,7 +8,7 @@ namespace AcmvDoc.Revit;
 
 /// <summary>
 /// Revit IExternalApplication entry point creating the configurable Ribbon Tab (default "ACMV")
-/// with View Template setup, PDF + DWG batch export, and Config Folder commands.
+/// with Auto Tag, View Template setup, PDF + DWG batch export, and Config Folder commands.
 /// </summary>
 public sealed class Application : IExternalApplication
 {
@@ -36,9 +36,29 @@ public sealed class Application : IExternalApplication
 
             var assemblyPath = Assembly.GetExecutingAssembly().Location;
 
+            var btnStartHere = new PushButtonData(
+                name: "ACMV_StartHere",
+                text: "Start\nHere",
+                assemblyName: assemblyPath,
+                className: typeof(StartHereCommand).FullName)
+            {
+                ToolTip = "Check which AcmvDoc tools are ready in this project, see what is missing, and save a diagnostic report.",
+                LongDescription = "Read-only check of the open Revit project, active view, linked models, sheets, systems, and loaded tag families. Opens no transaction and sends nothing anywhere."
+            };
+
+            var btnAutoTag = new PushButtonData(
+                name: "ACMV_AutoTag",
+                text: "Auto\nTag",
+                assemblyName: assemblyPath,
+                className: typeof(AutoTagCommand).FullName)
+            {
+                ToolTip = "Auto-tag untagged ACMV ducts, pipes, air terminals, equipment, and accessories in the active view (open model and loaded links).",
+                LongDescription = "Tags visible host and linked ACMV elements in the active floor plan, ceiling plan, section, or elevation view. Groups inline duct and pipe runs per model, avoids overlapping tags, leaves new tags selected, and supports single-step Ctrl+Z undo."
+            };
+
             var btnTemplate = new PushButtonData(
                 name: "ACMV_SetupViewTemplate",
-                text: "1. Setup & Apply\nView Template",
+                text: "Setup & Apply\nView Template",
                 assemblyName: assemblyPath,
                 className: typeof(SetupAndApplyViewTemplateCommand).FullName)
             {
@@ -48,7 +68,7 @@ public sealed class Application : IExternalApplication
 
             var btnExport = new PushButtonData(
                 name: "ACMV_BatchExport",
-                text: "2. Export PDF +\nDWG Pack",
+                text: "Export PDF +\nDWG Pack",
                 assemblyName: assemblyPath,
                 className: typeof(BatchExportPdfDwgCommand).FullName)
             {
@@ -58,7 +78,7 @@ public sealed class Application : IExternalApplication
 
             var btnConfig = new PushButtonData(
                 name: "ACMV_OpenConfig",
-                text: "3. Open Config\nFolder",
+                text: "Open Config\nFolder",
                 assemblyName: assemblyPath,
                 className: typeof(OpenConfigFolderCommand).FullName)
             {
@@ -66,9 +86,18 @@ public sealed class Application : IExternalApplication
                 LongDescription = "Opens %AppData%\\AcmvDoc so you can adjust ACMV RGB/ACI colors, lineweights, CP 83 layer codes, PDF/DWG export options, or edit tab-name.txt to rename the ribbon tab (restart Revit to apply tab rename)."
             };
 
+            RibbonIcon.Apply(btnStartHere);
+            panel.AddItem(btnStartHere);
+            panel.AddSeparator();
+            RibbonIcon.Apply(btnAutoTag);
+            panel.AddItem(btnAutoTag);
+            panel.AddSeparator();
+            RibbonIcon.Apply(btnTemplate);
             panel.AddItem(btnTemplate);
+            RibbonIcon.Apply(btnExport);
             panel.AddItem(btnExport);
             panel.AddSeparator();
+            RibbonIcon.Apply(btnConfig);
             panel.AddItem(btnConfig);
             AcmvDoc.Updates.UpdateRibbon.TryAdd(application, tabName);
 

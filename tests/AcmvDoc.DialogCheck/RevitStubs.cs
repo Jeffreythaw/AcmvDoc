@@ -12,8 +12,6 @@ namespace AcmvDoc.Schematic.Services
     {
         public string DisplayLabel => $"[{Descriptor.Medium}] {Descriptor.SystemName} - {Descriptor.SystemClassification} ({ElementCount} elements)";
     }
-
-    public sealed record ElectricalPanelOption(Autodesk.Revit.DB.ElementId PanelId, string DisplayLabel);
 }
 
 namespace AcmvDoc.ClashCheck.Services

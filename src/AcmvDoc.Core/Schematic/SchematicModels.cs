@@ -6,9 +6,7 @@ public enum MepMedium
 {
     Unknown = 0,
     Piping = 1,
-    Ductwork = 2,
-    Electrical = 3,
-    Bms = 4
+    Ductwork = 2
 }
 
 public enum MepConnectorDirection
@@ -38,11 +36,7 @@ public enum SchematicSymbolKind
     Sprinkler = 7,
     PlumbingFixture = 8,
     Junction = 9,
-    OpenEnd = 10,
-    Panel = 11,
-    ElectricalLoad = 12,
-    Controller = 13,
-    BmsPoint = 14
+    OpenEnd = 10
 }
 
 public enum SchematicDiagnosticIssueType
@@ -164,10 +158,7 @@ public sealed record SchematicGraphEdge(
     string? SlopeDisplay,
     bool IsDrainSystem,
     bool IsRiser,
-    IReadOnlyList<long> SourceElementIds)
-{
-    public string? CustomCallout { get; init; }
-}
+    IReadOnlyList<long> SourceElementIds);
 
 public sealed record SchematicLevelInfo(
     string LevelName,
@@ -240,8 +231,7 @@ public sealed record SchematicLevelBand(
 
 public sealed record SchematicLayoutOptions(
     bool MarkIncomplete = false,
-    IReadOnlySet<long>? BrokenElementIds = null,
-    string? CoordinationDisclaimer = null);
+    IReadOnlySet<long>? BrokenElementIds = null);
 
 public sealed record MepSchematicLayout(
     string Title,

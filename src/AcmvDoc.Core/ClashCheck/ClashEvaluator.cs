@@ -31,6 +31,9 @@ public static class ClashEvaluator
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(hostGrids);
 
+        var included = sideAElements.Where(e => !OtherService(e)).ToList();
+        var excluded = sideAElements.Count - included.Count;
+        sideAElements = included;
         var cfg = options.Config ?? ClashCheckConfig.CreateDefault();
         var notChecked = new List<NotCheckedItem>(preCheck.PreCheckNotCheckedItems);
 
@@ -56,7 +59,7 @@ public static class ClashEvaluator
                 Groups: Array.Empty<ClashGroup>(),
                 Duplicates: Array.Empty<ClashDuplicateFinding>(),
                 NotCheckedItems: notChecked,
-                BlockedByMisalignedLinks: true);
+                BlockedByMisalignedLinks: true, ExcludedSideACount: excluded);
         }
 
         // Deduplicate element lists by (ModelKey, UniqueId) while tracking total unique elements in scope
@@ -92,6 +95,7 @@ public static class ClashEvaluator
 
         var resolver = geometryResolver ?? DefaultBoundingBoxOnlyResolver;
 
+        var targetIndex = new ClashBoxIndex(validB.Select(e => e.BoundingBoxMm).ToArray());
         for (var i = 0; i < validA.Count; i++)
         {
             if (cancellationToken.IsCancellationRequested)
@@ -108,17 +112,14 @@ public static class ClashEvaluator
             var assumedAddA = GetAssumedInsulationAddMm(a, cfg);
             var reachBox = a.BoundingBoxMm!.Expand(requiredClearanceMm + assumedAddA + maxAssumedAddB);
 
-            foreach (var b in validB)
+            foreach (var target in targetIndex.Query(reachBox))
             {
+                var b = validB[target];
                 if (cancellationToken.IsCancellationRequested)
                 {
                     wasCancelled = true;
                     break;
                 }
-
-                // Broad phase first: cheap box test before any string keys are built (large models)
-                if (!reachBox.Intersects(b.BoundingBoxMm!))
-                    continue;
 
                 var keyB = ClashKeyGenerator.BuildElementKey(b.ModelKey, b.UniqueId);
                 if (string.Equals(keyA, keyB, StringComparison.Ordinal))
@@ -210,7 +211,9 @@ public static class ClashEvaluator
             Groups: groups,
             Duplicates: duplicates,
             NotCheckedItems: notChecked,
-            BlockedByMisalignedLinks: false);
+            BlockedByMisalignedLinks: false,
+            ExcludedSideACount: excluded,
+            BoundsOnlyCount: allValidUnique.Count(pair => pair.Value.ClearedByBounds && checkedElementKeys.Contains(pair.Key)));
     }
 
     private static ClashFinding? ClassifyPair(
@@ -234,7 +237,7 @@ public static class ClashEvaluator
             : Math.Max(0.0, measurement.SurfaceGapMm);
 
         // Subtract assumed insulation thickness (for elements missing modeled insulation)
-        var effectiveSignedDistanceMm = bareSignedDistanceMm - totalAssumedMm;
+        var effectiveSignedDistanceMm = measurement.IsIntersecting ? bareSignedDistanceMm : bareSignedDistanceMm - totalAssumedMm;
 
         // Exact boundary rule:
         // - Penetration when effectiveSignedDistanceMm < 0 (or bare solids intersect)
@@ -257,6 +260,9 @@ public static class ClashEvaluator
         var isGenericModel = a.IsGenericModel || b.IsGenericModel;
 
         var notes = new List<string>();
+        if (measurement.IsIntersecting && !isBoxOnly &&
+            (OpeningPair(a, b) || OpeningPair(b, a)))
+            notes.Add("Opening / sleeve?");
         if (isMisaligned)
             notes.Add("Link misaligned beyond tolerance (user continued anyway)");
         if (isBoxOnly)
@@ -446,9 +452,30 @@ public static class ClashEvaluator
         return false;
     }
 
+    private static bool OpeningPair(ClashElementSnapshot run, ClashElementSnapshot barrier) =>
+        run.CategoryKey is "OST_DuctCurves" or "OST_PipeCurves" or "OST_FlexDuctCurves" or "OST_FlexPipeCurves"
+        && barrier.CategoryKey is "OST_Walls" or "OST_Floors" or "OST_Roofs";
+
+    public static bool OtherService(ClashElementSnapshot e) =>
+        e.IsPipeCategory && Matches(e, ["Fire Protection*", "Sanitary", "Vent", "Domestic*"]);
+
+    private static bool Matches(ClashElementSnapshot e, List<string> patterns)
+    {
+        var service = e.SystemClassification.Trim();
+        if (service.Length == 0 || !patterns.Exists(p => p.EndsWith('*')
+            ? service.StartsWith(p[..^1], StringComparison.OrdinalIgnoreCase)
+            : service.Equals(p, StringComparison.OrdinalIgnoreCase)))
+            return false;
+
+        return !System.Text.RegularExpressions.Regex.IsMatch($"{e.SystemName} {e.SystemAbbreviation}",
+            @"(?<![a-z0-9])(?:condensate|cdp?|chilled|chw[a-z0-9]*|cw[a-z0-9]*|refrigerant)(?![a-z0-9])",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    }
+
     private static double GetAssumedInsulationAddMm(ClashElementSnapshot element, ClashCheckConfig cfg)
     {
-        if (element.HasModeledInsulation || !element.ExpectsInsulation)
+        if (element.HasModeledInsulation || !element.ExpectsInsulation
+            || Matches(element, cfg.NotInsulatedClassifications))
             return 0.0;
 
         if (element.IsPipeCategory)
@@ -492,7 +519,7 @@ public static class ClashEvaluator
                 continue;
             }
 
-            if (!e.HasSolid || e.BoundingBoxMm is null)
+            if ((!e.HasSolid && !e.ClearedByBounds) || e.BoundingBoxMm is null)
             {
                 if (recordedNotChecked.Add(key))
                 {

@@ -5,7 +5,7 @@ using Xunit;
 
 namespace AcmvDoc.Core.Tests;
 
-public sealed class ClashCheckTests
+public sealed partial class ClashCheckTests
 {
     private static readonly IReadOnlyList<GridLineSnapshot> SampleHostGrids =
     [
@@ -496,6 +496,24 @@ public sealed class ClashCheckTests
         Assert.Equal(ClashReviewStatus.New, f1.Status);
 
         var store = new ClashStatusStore();
+        var batch = new[] { f1, f1 with { ClashKey = "second" } };
+        var calls = 0;
+        void SaveBatch(Action<ClashStatusStore> save) =>
+            ClashStatusManager.SaveStatuses(store, batch, ClashReviewStatus.Accepted,
+                "Reviewer", "Checked", DateTimeOffset.UtcNow, save);
+
+        Assert.Throws<IOException>(() => SaveBatch(_ => throw new IOException()));
+        Assert.Empty(store.Entries);
+        SaveBatch(copy =>
+        {
+            calls++;
+            Assert.Empty(store.Entries);
+            Assert.Equal(2, copy.Entries.Count);
+        });
+        Assert.Equal(1, calls);
+        Assert.Equal(2, store.Entries.Count);
+        store.Entries.Clear();
+
 
         // Accepted without reason must be rejected
         var (okEmpty, _) = ClashStatusManager.ValidateStatusUpdate(ClashReviewStatus.Accepted, "   ", "EngineerA");

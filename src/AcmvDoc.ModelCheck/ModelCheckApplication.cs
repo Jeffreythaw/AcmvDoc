@@ -48,6 +48,7 @@ public sealed class ModelCheckApplication : IExternalApplication
                 LongDescription = "Checks ACMV elements across host and optional linked models without editing, moving, or auto-fixing any model geometry. Displays per-rule coverage first, groups findings by rule and type, isolates findings in dedicated 3D view ACMV_ModelCheck, stores review statuses locally in ProjectInformation Extensible Storage, and exports formula-safe CSV reports."
             };
 
+            RibbonIcon.Apply(btnModelCheck);
             panel.AddItem(btnModelCheck);
             AcmvDoc.Updates.UpdateRibbon.TryAdd(application, tabName);
             return Result.Succeeded;

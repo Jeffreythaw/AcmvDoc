@@ -15,6 +15,18 @@ public sealed class ExportFolderTests : IDisposable
         _documents = Directory.CreateDirectory(Path.Combine(_root, "documents")).FullName;
     }
 
+    [Fact]
+    public void RunPath_UsesFirstAvailableSuffix()
+    {
+        var time = new DateTimeOffset(2026, 1, 2, 20, 5, 6, TimeSpan.Zero);
+        var path = Path.Combine(_root, "20260103_040506");
+        Assert.Equal(path, ExportFolder.RunPath(_root, time));
+        Directory.CreateDirectory(path);
+        Assert.Equal(path + "_2", ExportFolder.RunPath(_root, time));
+        Directory.CreateDirectory(path + "_2");
+        Assert.Equal(path + "_3", ExportFolder.RunPath(_root, time));
+    }
+
     private string ModelPath => Path.Combine(_model, "A.rvt");
 
     [Fact]

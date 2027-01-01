@@ -227,7 +227,10 @@ public sealed record ClashElementSnapshot(
     bool IsPipeCategory = false,
     bool IsDuctCategory = false,
     IReadOnlyCollection<string>? ConnectedElementKeys = null,
-    IReadOnlyCollection<string>? JoiningElementKeys = null);
+    IReadOnlyCollection<string>? JoiningElementKeys = null,
+    string SystemClassification = "",
+    string SystemAbbreviation = "",
+    bool ClearedByBounds = false);
 
 public sealed record PairGeometryMeasurement(
     GeometryCheckMode Mode,
@@ -294,15 +297,16 @@ public sealed record ClashGeometrySnapshot(
 
 public sealed record ClashStatusRecord(
     string ClashKey,
-    ClashReviewStatus Status,
-    string UpdatedBy,
-    DateTimeOffset UpdatedAtUtc,
-    string Reason,
+    [property: System.Text.Json.Serialization.JsonRequired] ClashReviewStatus Status,
+    [property: System.Text.Json.Serialization.JsonRequired] string UpdatedBy,
+    [property: System.Text.Json.Serialization.JsonRequired] DateTimeOffset UpdatedAtUtc,
+    [property: System.Text.Json.Serialization.JsonRequired] string Reason,
     ClashGeometrySnapshot Geometry);
 
 public sealed class ClashStatusStore
 {
     public string SchemaVersion { get; set; } = "1.0";
+    [System.Text.Json.Serialization.JsonRequired]
     public Dictionary<string, ClashStatusRecord> Entries { get; set; } = new(StringComparer.Ordinal);
 }
 
@@ -388,4 +392,6 @@ public sealed record ClashCheckReport(
     IReadOnlyList<ClashGroup> Groups,
     IReadOnlyList<ClashDuplicateFinding> Duplicates,
     IReadOnlyList<NotCheckedItem> NotCheckedItems,
-    bool BlockedByMisalignedLinks);
+    bool BlockedByMisalignedLinks,
+    int ExcludedSideACount = 0,
+    int BoundsOnlyCount = 0);

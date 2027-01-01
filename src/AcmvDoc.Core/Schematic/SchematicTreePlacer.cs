@@ -35,13 +35,11 @@ internal static class SchematicTreePlacer
             .Where(e => e.FromNodeId != e.ToNodeId && SameLevel(e))
             .SelectMany(e => new[] { (Node: e.FromNodeId, Other: e.ToNodeId, Edge: e), (Node: e.ToNodeId, Other: e.FromNodeId, Edge: e) })
             .ToLookup(l => l.Node, l => (l.Other, l.Edge), StringComparer.Ordinal);
-        var feeds = edges.ToLookup(e => e.ToNodeId, StringComparer.Ordinal);
         var riserEnds = edges.Where(e => !SameLevel(e)).SelectMany(e => new[] { e.FromNodeId, e.ToNodeId }).ToHashSet(StringComparer.Ordinal);
 
-        // A tree starts at a source: equipment first (a panel nothing feeds before a fed one), else where a riser arrives.
+        // A tree starts at a source: equipment first, else where a riser arrives.
         var roots = graph.Nodes
             .OrderBy(n => IsSource(n.SymbolKind) ? 0 : 1)
-            .ThenBy(n => n.SymbolKind is SchematicSymbolKind.Panel or SchematicSymbolKind.Controller ? feeds[n.NodeId].Count() : 0)
             .ThenBy(n => riserEnds.Contains(n.NodeId) ? 0 : 1)
             .ThenBy(n => order[n.NodeId]);
 
@@ -74,8 +72,7 @@ internal static class SchematicTreePlacer
     }
 
     private static bool IsSource(SchematicSymbolKind kind) => kind is
-        SchematicSymbolKind.Equipment or SchematicSymbolKind.Pump or SchematicSymbolKind.Fan
-        or SchematicSymbolKind.Panel or SchematicSymbolKind.Controller;
+        SchematicSymbolKind.Equipment or SchematicSymbolKind.Pump or SchematicSymbolKind.Fan;
 
     private static Tree Walk(
         string root,

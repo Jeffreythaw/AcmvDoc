@@ -169,10 +169,9 @@ public static class SchematicLayoutEngine
             texts.Add(EdgeLabel(route.Edge, new(from.RightMm + 1.0, route.FromY + 1.5)));
         }
 
-        // 8. Title banner + dynamic legend covering ALL drawn systems + optional disclaimer / INCOMPLETE banner
+        // 8. Title banner + dynamic legend covering ALL drawn systems + optional INCOMPLETE banner
         var legendRows = Math.Max(2, legendStyles.Count);
-        var extraBannerRows = (layoutOpts.MarkIncomplete ? 1 : 0)
-            + (!string.IsNullOrWhiteSpace(layoutOpts.CoordinationDisclaimer) ? 1 : 0);
+        var extraBannerRows = layoutOpts.MarkIncomplete ? 1 : 0;
         var headerHeight = Math.Max(28.0 + extraBannerRows * 8.0, 14.0 + legendRows * 7.0);
         var totalHeight = topBandY + headerHeight;
         EmitHeaderAndLegend(resolvedTitle, topBandY, headerHeight, maxRightX, legendStyles, layoutOpts, lines, texts);
@@ -201,10 +200,6 @@ public static class SchematicLayoutEngine
         SchematicSymbolKind.AirTerminal => (12.0, 10.0),
         SchematicSymbolKind.Sprinkler => (10.0, 10.0),
         SchematicSymbolKind.PlumbingFixture => (16.0, 10.0),
-        SchematicSymbolKind.Panel => (28.0, 14.0),
-        SchematicSymbolKind.ElectricalLoad => (20.0, 10.0),
-        SchematicSymbolKind.Controller => (26.0, 14.0),
-        SchematicSymbolKind.BmsPoint => (24.0, 10.0),
         SchematicSymbolKind.GenericBox => (22.0, 12.0),
         SchematicSymbolKind.Junction => (4.0, 4.0),
         SchematicSymbolKind.OpenEnd => (8.0, 6.0),
@@ -522,51 +517,6 @@ public static class SchematicLayoutEngine
                     $"LBL_{src}"));
                 break;
 
-            case SchematicSymbolKind.Panel:
-                // Switchboard / DB enclosure with bold busbar stripe
-                EmitRectangle(lines, b, eqStyle, src);
-                AddSegment(lines, new(b.LeftMm, b.TopMm - 3.5), new(b.RightMm, b.TopMm - 3.5), eqStyle, src);
-                filledRegions.Add(new SchematicFilledRegionPrimitive(
-                    [new(b.LeftMm, b.TopMm - 3.5), new(b.RightMm, b.TopMm - 3.5), new(b.RightMm, b.TopMm), new(b.LeftMm, b.TopMm)],
-                    eqStyle,
-                    src));
-                EmitNodeLabel(placed, "PANEL", texts);
-                break;
-
-            case SchematicSymbolKind.ElectricalLoad:
-                EmitRectangle(lines, b, eqStyle, src);
-                AddSegment(lines, new(b.LeftMm, b.CenterYMm), new(b.LeftMm + 4.0, b.TopMm), eqStyle, src);
-                AddSegment(lines, new(b.LeftMm + 4.0, b.TopMm), new(b.LeftMm + 4.0, b.BottomMm), eqStyle, src);
-                EmitNodeLabel(placed, "LOAD", texts);
-                break;
-
-            case SchematicSymbolKind.Controller:
-                // BMS DDC Controller double-bordered box
-                EmitRectangle(lines, b, eqStyle, src);
-                EmitRectangle(lines, new SchematicRectMm(b.LeftMm + 2.0, b.BottomMm + 2.0, b.RightMm - 2.0, b.TopMm - 2.0), eqStyle, src);
-                EmitNodeLabel(placed, "DDC", texts);
-                break;
-
-            case SchematicSymbolKind.BmsPoint:
-                // BMS I/O point card (AI / AO / DI / DO)
-                EmitRectangle(lines, b, eqStyle, src);
-                texts.Add(new SchematicTextPrimitive(
-                    Position: new(b.LeftMm + 1.5, b.CenterYMm + 1.5),
-                    Text: placed.Node.Mark,
-                    HeightMm: 2.0,
-                    IsBold: true,
-                    SourceRef: $"LBL_{src}"));
-                if (!string.IsNullOrWhiteSpace(placed.Node.FlowDisplay))
-                {
-                    texts.Add(new SchematicTextPrimitive(
-                        Position: new(b.LeftMm + 1.5, b.BottomMm - 4.0),
-                        Text: placed.Node.FlowDisplay,
-                        HeightMm: 1.9,
-                        IsBold: false,
-                        SourceRef: $"PTS_{src}"));
-                }
-                break;
-
             case SchematicSymbolKind.GenericBox:
             default:
                 // Unknown category / part type: plain labeled box without guessing an equipment symbol
@@ -647,17 +597,6 @@ public static class SchematicLayoutEngine
             HeightMm: 2.2,
             IsBold: false,
             SourceRef: "TITLE_SUBTEXT"));
-
-        if (!string.IsNullOrWhiteSpace(layoutOpts.CoordinationDisclaimer))
-        {
-            cursorY -= 7.0;
-            texts.Add(new SchematicTextPrimitive(
-                Position: new(6.0, cursorY),
-                Text: layoutOpts.CoordinationDisclaimer.Trim(),
-                HeightMm: 2.6,
-                IsBold: true,
-                SourceRef: "TITLE_DISCLAIMER"));
-        }
 
         if (layoutOpts.MarkIncomplete)
         {

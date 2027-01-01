@@ -75,6 +75,7 @@ public sealed class ModelCheckResultsDialog : ScaledDialog
 
         var tabFindings = new TabPage($"Findings ({_findingsMutable.Count})");
         _lvFindings = Ui.Table(("Group", 72), ("Rule", 82), ("Severity", 74), ("Status", 72), ("Model", 96), ("ElementId", 82), ("Level", 72), ("Family & Type", 170), ("Measured", 130), ("Message", 250), ("Reviewer / Reason", 140));
+        _lvFindings.MultiSelect = true;
         _lvFindings.ItemActivate += (_, _) => ZoomSelectedFinding();
         _lvFindings.SelectedIndexChanged += (_, _) => SyncStatusEditor();
         tabFindings.Controls.Add(_lvFindings);
@@ -236,7 +237,7 @@ public sealed class ModelCheckResultsDialog : ScaledDialog
 
     private void SaveSelectedStatus()
     {
-        if (_lvFindings.SelectedItems.Count == 0 || _lvFindings.SelectedItems[0].Tag is not int idx)
+        if (_lvFindings.SelectedItems.Count == 0)
         {
             MessageBox.Show(this, "Select a finding row in the Findings tab first.", "ACMV Model Check", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
@@ -254,17 +255,29 @@ public sealed class ModelCheckResultsDialog : ScaledDialog
         }
 
         var nowUtc = DateTimeOffset.UtcNow;
-        var current = _findingsMutable[idx];
-        ModelCheckStatusManager.UpsertStatus(_statusStore, current, newStatus, _currentUserName, reason, nowUtc);
-        if (!TryRun("save the status", () => _onSaveStatusStore(_statusStore)))
+        var rows = _lvFindings.SelectedItems.Cast<ListViewItem>().ToArray();
+        var findings = rows.Select(row => _findingsMutable[(int)row.Tag!]);
+        if (!TryRun("save the status", () => ModelCheckStatusManager.SaveStatuses(
+            _statusStore, findings, newStatus, _currentUserName, reason, nowUtc, _onSaveStatusStore)))
             return;
 
-        _findingsMutable[idx] = current with
+        // Keep the existing items so selection and scroll position survive the edit.
+        foreach (var row in rows)
         {
-            Status = newStatus, StatusResetDueToChange = false,
-            UpdatedBy = _currentUserName, UpdatedAtUtc = nowUtc, StatusReason = reason
-        };
-        PopulateFindings();
+            var index = (int)row.Tag!;
+            _findingsMutable[index] = _findingsMutable[index] with
+            {
+                Status = newStatus, StatusResetDueToChange = false,
+                UpdatedBy = _currentUserName, UpdatedAtUtc = nowUtc, StatusReason = reason
+            };
+            if (_chkNewOnly.Checked && newStatus != ModelCheckReviewStatus.New)
+                row.Remove();
+            else
+            {
+                row.SubItems[3].Text = newStatus.ToString();
+                row.SubItems[10].Text = $"{_currentUserName}: {reason}";
+            }
+        }
     }
 
     private void SelectSelectedFinding()

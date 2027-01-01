@@ -32,7 +32,7 @@ public sealed record ClashExtractionContext(
 /// and world-transformed element snapshots + outer solids (including modeled insulation)
 /// using Nice3point.Revit.Extensions fluent collectors and parameter accessors.
 /// </summary>
-public static class ClashModelExtractor
+public static partial class ClashModelExtractor
 {
     public static IReadOnlyList<LevelSnapshot> ListHostLevels(Document document)
     {
@@ -81,7 +81,9 @@ public static class ClashModelExtractor
         IReadOnlyCollection<string> sideBCategories,
         ClashScopeKind scope,
         IReadOnlyCollection<string> selectedLevelNames,
-        double searchMarginMm)
+        double searchMarginMm,
+        CancellationToken token,
+        Action<int, int, string> progress)
     {
         ArgumentNullException.ThrowIfNull(hostDoc);
 
@@ -176,14 +178,23 @@ public static class ClashModelExtractor
             return false;
         }
 
+        var sources = new Dictionary<string, (ModelSource Model, Element Element)>();
+        int read = 0;
+        void Tick(string stage, int current, int total)
+        {
+            if (current % 32 == 0 || current == total) progress(current, total, stage);
+            token.ThrowIfCancellationRequested();
+        }
+
         var snapshotCache = new Dictionary<string, ClashElementSnapshot>(StringComparer.Ordinal);
         foreach (var model in models)
         {
             var hostView = scope == ClashScopeKind.ActiveView && ReferenceEquals(model.Document, hostDoc) ? activeView : null;
             foreach (var elem in CollectByCategories(model.Document, hostView, sideABic))
             {
+                Tick("Reading ACMV boxes", read++, 0);
                 if (scope == ClashScopeKind.Levels && !MatchesLevel(model.Document, elem, model.LevelNames)
-                    && !LevelScope.Intersects(bands, ComputeElementBoundingBoxMm(elem, model.Transform)))
+                    && ComputeElementBoundingBoxMm(elem, model.Transform) is { } levelBox && !LevelScope.Intersects(bands, levelBox))
                     continue;
                 if (scope == ClashScopeKind.ActiveView && hostView is null
                     && activeViewLinkBoundsMm is not null
@@ -192,21 +203,49 @@ public static class ClashModelExtractor
 
                 if (!InCurrentDesign(model, elem))
                     continue;
-                sideA.Add(GetSnapshot(model, elem, solidsMap, snapshotCache));
+                sideA.Add(GetSnapshot(model, elem, sources, snapshotCache));
             }
         }
 
-        var sideBRegionMm = scope == ClashScopeKind.WholeModel ? null : UnionBounds(sideA)?.Expand(searchMarginMm);
+        var sideBRegionMm = scope == ClashScopeKind.WholeModel ? null : UnionBounds(sideA.Where(e => !ClashEvaluator.OtherService(e)))?.Expand(searchMarginMm);
         foreach (var model in models)
-            ExtractSideB(model, sideBBic, sideBRegionMm, sideB, solidsMap, snapshotCache, InCurrentDesign);
+            ExtractSideB(model, sideBBic, sideBRegionMm, sideB, sources, snapshotCache, InCurrentDesign, () => Tick("Reading target boxes", read++, 0));
+
+        var index = new ClashBoxIndex(sideB.Select(e => e.IsCadImport ? null : e.BoundingBoxMm).ToArray());
+        var near = new HashSet<string>();
+        static string Key(ClashElementSnapshot e) => ClashKeyGenerator.BuildElementKey(e.ModelKey, e.UniqueId);
+        for (int i = 0; i < sideA.Count; i++)
+        {
+            Tick("Comparing boxes", i, sideA.Count);
+            var a = sideA[i];
+            if (a.BoundingBoxMm is null || ClashEvaluator.OtherService(a)) continue;
+            foreach (var j in index.Query(a.BoundingBoxMm.Expand(searchMarginMm)))
+            {
+                var b = sideB[j];
+                if (a.ModelKey == b.ModelKey && a.UniqueId == b.UniqueId) continue;
+                near.Add(Key(a));
+                near.Add(Key(b));
+            }
+        }
+
+        int done = 0;
+        foreach (var key in near)
+        {
+            Tick("Reading nearby solids", done++, near.Count);
+            var (model, element) = sources[key];
+            snapshotCache[key] = BuildSnapshot(model.Document, element, model.ModelKey, model.DisplayName, model.Transform, solidsMap);
+        }
+
+        ClashElementSnapshot Resolve(ClashElementSnapshot e) =>
+            e.IsCadImport ? e : snapshotCache[Key(e)];
 
         return new ClashExtractionContext(
             HostGrids: hostGrids,
             HostLevels: hostLevels,
             HostWorksets: hostWorksets,
             SelectedLinks: linkSnapshots,
-            SideAElements: sideA,
-            SideBElements: sideB,
+            SideAElements: sideA.Select(Resolve).ToArray(),
+            SideBElements: sideB.Select(Resolve).ToArray(),
             SolidsByElementKey: solidsMap,
             SkippedDemolished: demolished.Count,
             SkippedNonPrimary: nonPrimary.Count);
@@ -224,19 +263,23 @@ public static class ClashModelExtractor
         BuiltInCategory[] categories,
         BoundingBoxMm? regionMm,
         List<ClashElementSnapshot> sideBOut,
-        Dictionary<string, IReadOnlyList<Solid>> solidsMap,
+        Dictionary<string, (ModelSource Model, Element Element)> sources,
         Dictionary<string, ClashElementSnapshot> snapshotCache,
-        Func<ModelSource, Element, bool> inCurrentDesign)
+        Func<ModelSource, Element, bool> inCurrentDesign, Action tick)
     {
         foreach (var elem in CollectByCategories(model.Document, null, categories))
         {
-            if (IsInRegion(elem, model.Transform, regionMm) && inCurrentDesign(model, elem))
-                sideBOut.Add(GetSnapshot(model, elem, solidsMap, snapshotCache));
+            tick();
+            if (!inCurrentDesign(model, elem)) continue;
+            var snapshot = GetSnapshot(model, elem, sources, snapshotCache);
+            if (regionMm is null || snapshot.BoundingBoxMm is null || snapshot.BoundingBoxMm.Intersects(regionMm))
+                sideBOut.Add(snapshot);
         }
 
         // CAD imports cannot be solid-checked, so they are surfaced as NotChecked (CadImport)
         foreach (var imp in model.Document.CollectElements().OfClass<ImportInstance>().ToElements().OfType<ImportInstance>())
         {
+            tick();
             // 2D imports in a single view hold no model geometry
             if (imp.ViewSpecific || !IsInRegion(imp, model.Transform, regionMm) || !inCurrentDesign(model, imp))
                 continue;
@@ -262,14 +305,15 @@ public static class ClashModelExtractor
     private static ClashElementSnapshot GetSnapshot(
         ModelSource model,
         Element elem,
-        Dictionary<string, IReadOnlyList<Solid>> solidsMap,
+        Dictionary<string, (ModelSource Model, Element Element)> sources,
         Dictionary<string, ClashElementSnapshot> cache)
     {
         var key = ClashKeyGenerator.BuildElementKey(model.ModelKey, elem.UniqueId);
         if (cache.TryGetValue(key, out var cached))
             return cached;
 
-        var snapshot = BuildSnapshot(model.Document, elem, model.ModelKey, model.DisplayName, model.Transform, solidsMap);
+        sources[key] = (model, elem);
+        var snapshot = BuildSnapshot(model.Document, elem, model.ModelKey, model.DisplayName, model.Transform, null);
         cache[key] = snapshot;
         return snapshot;
     }
@@ -328,252 +372,6 @@ public static class ClashModelExtractor
             .ToElements();
     }
 
-    private static ClashElementSnapshot BuildSnapshot(
-        Document doc,
-        Element elem,
-        string modelKey,
-        string modelDisplayName,
-        Transform transform,
-        Dictionary<string, IReadOnlyList<Solid>> solidsMap)
-    {
-        var bic = elem.Category is not null
-            ? (BuiltInCategory)elem.Category.Id.Value
-            : BuiltInCategory.INVALID;
-
-        var categoryKey = bic == BuiltInCategory.INVALID ? "Unknown" : bic.ToString();
-        var categoryDisplay = elem.Category?.Name ?? categoryKey;
-        var elemKey = ClashKeyGenerator.BuildElementKey(modelKey, elem.UniqueId);
-
-        var isGenericModel = bic == BuiltInCategory.OST_GenericModel;
-        var isDuctCat = bic is BuiltInCategory.OST_DuctCurves or BuiltInCategory.OST_DuctFitting or BuiltInCategory.OST_DuctAccessory or BuiltInCategory.OST_FlexDuctCurves;
-        var isPipeCat = bic is BuiltInCategory.OST_PipeCurves or BuiltInCategory.OST_PipeFitting or BuiltInCategory.OST_PipeAccessory or BuiltInCategory.OST_FlexPipeCurves;
-        var expectsInsulation = bic is BuiltInCategory.OST_DuctCurves or BuiltInCategory.OST_DuctFitting or BuiltInCategory.OST_PipeCurves or BuiltInCategory.OST_PipeFitting;
-
-        // Check if this element is itself an insulation element
-        bool isInsulationElem = elem is InsulationLiningBase;
-        long? insHostId = null;
-        string? insHostUid = null;
-        if (elem is InsulationLiningBase insBase && insBase.HostElementId != ElementId.InvalidElementId)
-        {
-            insHostId = insBase.HostElementId.Value;
-            insHostUid = insBase.HostElementId.ToElementOrDefault<Element>(doc)?.UniqueId;
-        }
-
-        // Extract solids of the element + any modeled insulation solids attached to it (so outer face includes modeled insulation)
-        var solids = ExtractElementSolids(elem, transform);
-        // Only insulation with real solids counts as modeled; otherwise the evaluator adds the assumed thickness.
-        bool hasModeledInsulation = false;
-        double modeledInsulationMm = 0.0;
-
-        if (solids.Count > 0 && !isInsulationElem && (isDuctCat || isPipeCat))
-        {
-            try
-            {
-                var insIds = InsulationLiningBase.GetInsulationIds(doc, elem.Id);
-                if (insIds is not null && insIds.Count > 0)
-                {
-                    foreach (var insId in insIds)
-                    {
-                        var insElem = insId.ToElementOrDefault<InsulationLiningBase>(doc);
-                        if (insElem is null)
-                            continue;
-
-                        var thickParam = insElem.FindParameter(BuiltInParameter.RBS_INSULATION_THICKNESS);
-                        var thickMm = thickParam is not null ? thickParam.AsDouble().ToMillimeters() : 0.0;
-                        modeledInsulationMm = Math.Max(modeledInsulationMm, thickMm);
-
-                        var insSolids = ExtractElementSolids(insElem, transform);
-                        if (insSolids.Count > 0)
-                        {
-                            hasModeledInsulation = true;
-                            solids.AddRange(insSolids);
-                        }
-                    }
-                }
-            }
-            catch (Exception)
-            {
-                // Insulation lookup unavailable for this element type
-            }
-        }
-
-        if (solids.Count > 0)
-            solidsMap[elemKey] = solids;
-
-        BoundingBoxMm? worldBox = null;
-        foreach (var s in solids)
-        {
-            var sb = RevitSolidIntersectionEngine.ComputeWorldBoundsMm(s);
-            if (sb is not null)
-                worldBox = worldBox is null ? sb : worldBox.Union(sb);
-        }
-        worldBox ??= ComputeElementBoundingBoxMm(elem, transform);
-
-        var (connectedKeys, joiningKeys) = ExtractConnectedElementKeys(elem, modelKey);
-        var (sizeDisplay, nominalSizeMm) = ReadSize(elem);
-
-        var systemName = elem.FindParameter(BuiltInParameter.RBS_SYSTEM_NAME_PARAM)?.AsString()
-            ?? elem.FindParameter(BuiltInParameter.RBS_SYSTEM_CLASSIFICATION_PARAM)?.AsString()
-            ?? string.Empty;
-
-        var typeElem = elem.GetTypeId().ToElementOrDefault<ElementType>(doc);
-        var familyAndType = typeElem is not null
-            ? $"{typeElem.FamilyName}: {typeElem.Name}"
-            : elem.Name;
-
-        return new ClashElementSnapshot(
-            ElementId: elem.Id.Value,
-            UniqueId: elem.UniqueId,
-            ModelKey: modelKey,
-            ModelDisplayName: modelDisplayName,
-            CategoryKey: categoryKey,
-            CategoryDisplayName: categoryDisplay,
-            FamilyAndType: familyAndType,
-            SystemName: systemName.Trim(),
-            LevelName: ResolveLevelName(doc, elem),
-            SizeDisplay: sizeDisplay,
-            NominalSizeMm: nominalSizeMm,
-            BoundingBoxMm: worldBox,
-            HasSolid: solids.Count > 0,
-            IsCadImport: false,
-            IsGenericModel: isGenericModel,
-            IsInsulationElement: isInsulationElem,
-            InsulationHostElementId: insHostId,
-            InsulationHostUniqueId: insHostUid,
-            HasModeledInsulation: hasModeledInsulation,
-            ModeledInsulationThicknessMm: Math.Round(modeledInsulationMm, 1),
-            ExpectsInsulation: expectsInsulation,
-            IsPipeCategory: isPipeCat,
-            IsDuctCategory: isDuctCat,
-            ConnectedElementKeys: connectedKeys,
-            JoiningElementKeys: joiningKeys);
-    }
-
-    private static List<Solid> ExtractElementSolids(Element elem, Transform linkTransform)
-    {
-        var list = new List<Solid>();
-        var opts = new Options
-        {
-            DetailLevel = ViewDetailLevel.Fine,
-            IncludeNonVisibleObjects = false,
-            ComputeReferences = false
-        };
-
-        try
-        {
-            var geom = elem.get_Geometry(opts);
-            if (geom is not null)
-                CollectSolidsRecursive(geom, linkTransform, list);
-        }
-        catch (Exception)
-        {
-            // A partial solid set could hide a clash. ScreenSide reports this as Not Checked.
-            list.Clear();
-        }
-        return list;
-    }
-
-    private static void CollectSolidsRecursive(GeometryElement geom, Transform transform, List<Solid> solidsOut)
-    {
-        foreach (var obj in geom)
-        {
-            if (obj is Solid solid && solid.Volume > 1e-9 && solid.Faces.Size > 0)
-            {
-                solidsOut.Add(transform.IsIdentity ? solid : SolidUtils.CreateTransformed(solid, transform));
-            }
-            else if (obj is GeometryInstance inst)
-            {
-                var instGeom = inst.GetInstanceGeometry();
-                if (instGeom is not null)
-                    CollectSolidsRecursive(instGeom, transform, solidsOut);
-            }
-        }
-    }
-
-    /// <summary>All connected elements, and the subset that are runs or fittings (equipment does not "join" two services).</summary>
-    private static (HashSet<string> Connected, HashSet<string> Joining) ExtractConnectedElementKeys(Element elem, string modelKey)
-    {
-        var connected = new HashSet<string>(StringComparer.Ordinal);
-        var joining = new HashSet<string>(StringComparer.Ordinal);
-        var cm = elem switch
-        {
-            MEPCurve curve => curve.ConnectorManager,
-            FamilyInstance fi => fi.MEPModel?.ConnectorManager,
-            _ => null
-        };
-
-        if (cm is null)
-            return (connected, joining);
-
-        foreach (Connector conn in cm.Connectors)
-        {
-            if (!conn.IsConnected)
-                continue;
-
-            foreach (Connector other in conn.AllRefs)
-            {
-                if (other.ConnectorType == ConnectorType.Logical)
-                    continue;
-
-                var owner = other.Owner;
-                if (owner is null || owner.Id == elem.Id || owner is MEPSystem)
-                    continue;
-
-                var ownerKey = ClashKeyGenerator.BuildElementIdKey(modelKey, owner.Id.Value);
-                connected.Add(ownerKey);
-                if (owner is MEPCurve || IsFittingOrAccessory(owner))
-                    joining.Add(ownerKey);
-            }
-        }
-
-        return (connected, joining);
-    }
-
-    private static bool IsFittingOrAccessory(Element element) =>
-        element.Category is not null
-        && (BuiltInCategory)element.Category.Id.Value is BuiltInCategory.OST_DuctFitting or BuiltInCategory.OST_DuctAccessory
-            or BuiltInCategory.OST_PipeFitting or BuiltInCategory.OST_PipeAccessory;
-
-    private static (string Display, double? NominalMm) ReadSize(Element elem)
-    {
-        var sizeParam = elem.FindParameter(BuiltInParameter.RBS_CALCULATED_SIZE);
-        var display = sizeParam?.AsString() ?? sizeParam?.AsValueString() ?? string.Empty;
-
-        double? nominal = null;
-        var diaParam = elem.FindParameter(BuiltInParameter.RBS_PIPE_DIAMETER_PARAM)
-            ?? elem.FindParameter(BuiltInParameter.RBS_CURVE_DIAMETER_PARAM);
-        if (diaParam is not null && diaParam.StorageType == StorageType.Double)
-        {
-            var mm = diaParam.AsDouble().ToMillimeters();
-            if (mm > 0)
-            {
-                nominal = Math.Round(mm, 1);
-                if (string.IsNullOrWhiteSpace(display))
-                    display = string.Create(CultureInfo.InvariantCulture, $"Ø{nominal:0}");
-            }
-        }
-        else
-        {
-            var wParam = elem.FindParameter(BuiltInParameter.RBS_CURVE_WIDTH_PARAM);
-            var hParam = elem.FindParameter(BuiltInParameter.RBS_CURVE_HEIGHT_PARAM);
-            if (wParam is not null && hParam is not null
-                && wParam.StorageType == StorageType.Double
-                && hParam.StorageType == StorageType.Double)
-            {
-                var w = Math.Round(wParam.AsDouble().ToMillimeters(), 0);
-                var h = Math.Round(hParam.AsDouble().ToMillimeters(), 0);
-                if (w > 0 && h > 0)
-                {
-                    nominal = Math.Max(w, h);
-                    if (string.IsNullOrWhiteSpace(display))
-                        display = string.Create(CultureInfo.InvariantCulture, $"{w:0}x{h:0}");
-                }
-            }
-        }
-
-        return (display.Trim(), nominal);
-    }
-
     private static string ResolveLevelName(Document doc, Element elem)
     {
         if (elem.LevelId != ElementId.InvalidElementId)
@@ -613,7 +411,8 @@ public static class ClashModelExtractor
             if (activeView.CropBoxActive && activeView.CropBox is not null)
             {
                 var cb = activeView.CropBox;
-                return TransformBoundingBoxToWorldMm(cb, cb.Transform ?? Transform.Identity);
+                var crop = TransformBoundingBoxToWorldMm(cb, cb.Transform ?? Transform.Identity);
+                return activeView is ViewPlan ? crop with { MinZ = double.MinValue, MaxZ = double.MaxValue } : crop;
             }
         }
         catch (Exception)
@@ -663,43 +462,17 @@ public static class ClashModelExtractor
 
     private static BoundingBoxMm? ComputeElementBoundingBoxMm(Element elem, Transform transform)
     {
-        var bb = elem.get_BoundingBox(null);
-        if (bb is null)
-            return null;
-
-        var corners = new[]
+        try
         {
-            new XYZ(bb.Min.X, bb.Min.Y, bb.Min.Z),
-            new XYZ(bb.Max.X, bb.Min.Y, bb.Min.Z),
-            new XYZ(bb.Min.X, bb.Max.Y, bb.Min.Z),
-            new XYZ(bb.Max.X, bb.Max.Y, bb.Min.Z),
-            new XYZ(bb.Min.X, bb.Min.Y, bb.Max.Z),
-            new XYZ(bb.Max.X, bb.Min.Y, bb.Max.Z),
-            new XYZ(bb.Min.X, bb.Max.Y, bb.Max.Z),
-            new XYZ(bb.Max.X, bb.Max.Y, bb.Max.Z)
-        };
-
-        double minX = double.MaxValue, minY = double.MaxValue, minZ = double.MaxValue;
-        double maxX = double.MinValue, maxY = double.MinValue, maxZ = double.MinValue;
-
-        foreach (var c in corners)
-        {
-            var w = transform.OfPoint(c);
-            minX = Math.Min(minX, w.X);
-            minY = Math.Min(minY, w.Y);
-            minZ = Math.Min(minZ, w.Z);
-            maxX = Math.Max(maxX, w.X);
-            maxY = Math.Max(maxY, w.Y);
-            maxZ = Math.Max(maxZ, w.Z);
+            var bb = elem.get_BoundingBox(null);
+            if (bb is null || !bb.Enabled || !bb.IsSet) return null;
+            var box = TransformBoundingBoxToWorldMm(bb, transform.Multiply(bb.Transform));
+            return double.IsFinite(box.SizeX + box.SizeY + box.SizeZ) && box.SizeX + box.SizeY + box.SizeZ > 0 ? box : null;
         }
-
-        return new BoundingBoxMm(
-            minX.ToMillimeters(),
-            minY.ToMillimeters(),
-            minZ.ToMillimeters(),
-            maxX.ToMillimeters(),
-            maxY.ToMillimeters(),
-            maxZ.ToMillimeters());
+        catch (Autodesk.Revit.Exceptions.InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     private static IReadOnlyList<GridLineSnapshot> ExtractGrids(Document doc, Transform transform)

@@ -41,7 +41,7 @@ public sealed class ClashSetupDialog : ScaledDialog
         ClashCheckConfig config,
         IReadOnlyList<LinkSelectionItem> links,
         IReadOnlyList<LevelSnapshot> levels,
-        string activeViewName)
+        string activeViewName, Action selfTest)
         : base("ACMV Clash Check - Setup", new Size(980, 700), new Size(700, 460))
     {
         _config = config ?? ClashCheckConfig.CreateDefault();
@@ -140,7 +140,7 @@ public sealed class ClashSetupDialog : ScaledDialog
                 (categories, 44),
                 (Ui.Columns((scopeGroup, 55), (clearanceGroup, 45)), 56),
                 (Ui.Text("Read-only geometry check: ducts, pipes, and other model elements are never moved or edited.", color: WinFormsColor.DarkSlateGray), 0)),
-            Ui.Footer([], [btnRun, btnCancel]));
+            Ui.Footer([Ui.Button("Self-test", selfTest)], [btnRun, btnCancel]));
     }
 
     public IReadOnlyList<string> GetSelectedSideACategories()

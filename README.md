@@ -16,8 +16,8 @@ Both checks include elements crossing the selected level up to the next host lev
 
 Close Revit. Download `AcmvDoc-Setup-0.4.0.exe` from the release assets, double-click it, and choose the add-in component(s) per detected Revit version (2025 and/or 2026):
 
-- **Documentation & Export** (`AcmvDoc.addin` / `AcmvDoc.Revit.dll`): View Template setup, Vector PDF + CP 83 DWG batch export, Drawing Register, and Config Folder commands.
-- **Schematic** (`AcmvDoc.Schematic.addin` / `AcmvDoc.Schematic.dll`): Pre-check and Drafting View generator with **MEP Schematic**, **Electrical SLD**, and **BMS Schematic** commands under the **Schematic** panel.
+- **Documentation & Export** (`AcmvDoc.addin` / `AcmvDoc.Revit.dll`): Start Here, Auto Tag (open model and loaded links), View Template setup, Vector PDF + CP 83 DWG batch export, Drawing Register, and Config Folder.
+- **Schematic** (`AcmvDoc.Schematic.addin` / `AcmvDoc.Schematic.dll`): Pre-check and Drafting View generator with **MEP Schematic** under the **Schematic** panel.
 - **Clash Check** (`AcmvDoc.ClashCheck.addin` / `AcmvDoc.ClashCheck.dll`): ACMV clash & clearance checker with pre-check verification, link alignment gating, coverage reporting, dedicated `ACMV_Clash` 3D isolation, project review status, and formula-safe CSV export under the **Clash Check** panel.
 - **Model Check** (`AcmvDoc.ModelCheck.addin` / `AcmvDoc.ModelCheck.dll`): Report-only ACMV model QA checker with 12 configurable rules, per-rule coverage reporting, dedicated `ACMV_ModelCheck` 3D zoom, project review status, and formula-safe CSV export under the **Model Check** panel.
 
@@ -39,19 +39,33 @@ AcmvDoc-Setup-0.4.0.exe /S /COMPONENTS=model /REVIT=2025,2026
 AcmvDoc-Setup-0.4.0.exe /S /COMPONENTS=all /REVIT=2025,2026 /TABNAME=ACMV
 ```
 
+## Start Here (`Documentation & Export` panel)
+
+Click **Start Here** first on any open Revit project. It is read-only and makes no changes. It checks the open model, active view, linked models, sheets, MEP systems, and loaded tag families, then shows whether each tool is **Ready** or **Needs something** and what it will change or create. Click **Save report** to write a plain text report (`ACMV_Report_yyyyMMdd_HHmmss.txt`) to your Desktop (or Documents, then `%AppData%\AcmvDoc`) and open its folder. Nothing is sent anywhere; your Windows user name, full project paths, and project address are left out, while view and link names are included.
+
+## Auto Tag (`Documentation & Export` panel)
+
+1. Open a floor plan, ceiling plan, section, or elevation view.
+2. Click **Auto Tag** on the **ACMV** tab.
+3. If linked models hold visible ACMV elements, tick the models you want under **Models** (defaults on for models with untagged elements).
+4. Review the ticked categories, missing tag family warnings, and tag types (tick **Selected elements only** to tag only your current selection in the open model), then click **Tag now**.
+5. Review the summary. New tags stay selected, and one **Ctrl+Z** undoes all tags added in that run.
+
+Auto Tag tags visible ACMV elements in the open model and loaded Revit links (not unloaded or nested links), respects design options, phases, and demolished status, groups inline duct and pipe runs per model (one tag per run, plus another about every 15 m on long untagged runs), skips vertical/end-on and very short pieces, avoids overlapping existing tag heads, flags wholly blank and partly blank (`?`) tags separately, and never moves model elements or loads families.
+
 ## Schematic add-in (`Schematic` panel)
 
-All three schematic commands run a **pre-check before opening any Revit transaction**, render through a single Drafting View engine using native detail lines, arcs, filled regions, and text notes (no external Revit families required), tag every generated element with **Extensible Storage** so re-running updates only add-in-owned geometry and keeps separately added user notes and lines (dimensions attached to generated lines are removed with them; an existing Drafting View not made by the add-in is never drawn over), and verify drawn equipment/terminal counts after rendering. Place any generated Drafting View onto a Sheet to export with the existing **Export PDF + DWG Pack** command.
+The **MEP Schematic** command runs a **pre-check before opening any Revit transaction**, renders through a Drafting View engine using native detail lines, arcs, filled regions, and text notes (no external Revit families required), tags every generated element with **Extensible Storage** so re-running updates only add-in-owned geometry and keeps separately added user notes and lines (dimensions attached to generated lines are removed with them; an existing Drafting View not made by the add-in is never drawn over), and verifies drawn equipment/terminal counts after rendering. Place any generated Drafting View onto a Sheet to export with the existing **Export PDF + DWG Pack** command.
 
 ### Pre-check and post-draw verification
 
-- **Errors** (block drawing by default): unconnected MEP connectors, disconnected/broken system fragments, missing source equipment, empty selection, electrical panel feed cycles, or invalid/unmatched BMS CSV rows.
+- **Errors** (block drawing by default): unconnected MEP connectors, disconnected/broken system fragments, missing source equipment, or empty selection.
 - **Warnings** (advisory): missing Mark, missing Size, missing Flow, duplicate Marks, missing Level, flow direction conflicts (`In`-`In` / `Out`-`Out`), flow balance mismatches beyond `Schematic.FlowBalanceTolerancePercent` in `acmv-doc-config.json` (default `5%`), and unknown-system elements.
 - All findings export to CSV. Only findings with a model element support selection and zoom.
 - If errors exist, the user must explicitly choose **Draw anyway**; broken locations and the header are stamped **`INCOMPLETE - see check report`**.
 - After rendering, the add-in compares the graph's total equipment/terminal count (including grouped items) against the drawn Drafting View count and alerts the user on any mismatch.
 
-### 1. MEP Schematic
+### MEP Schematic
 
 - Dynamically lists all `PipingSystem` and `MechanicalSystem` instances from the active Revit model (no hardcoded system names): CHWS/CHWR, condenser water, condensate, refrigerant, supply/return/exhaust/fresh air, smoke control, domestic water, sanitary, fire protection, and custom systems.
 - Draws one or multiple systems together (e.g. supply + return) in one band per level. Inside a level, each network reads left to right as a tree from its source to its terminals, so every connection can be followed. Risers and loop connections (such as supply and return between the same equipment) run in their own columns on the left. Large selections make large drawings, so start with one or two systems.
@@ -60,19 +74,6 @@ All three schematic commands run a **pre-check before opening any Revit transact
 - Groups repeated branch terminals by default (e.g. `SAD x 12`, `SPR x 8`), configurable per run or via `Schematic.GroupRepeatedTerminalsByDefault`.
 - Resolves line colors and weights from matching `AcmvSystems` rules in `acmv-doc-config.json` first, falling back to the Revit `MEPSystemType` line graphics when no config rule matches.
 
-### 2. Electrical SLD
-
-- Builds a top-down **MSB → SMSB → DB → Final Load** tree from Revit `ElectricalSystem` circuits, panels (`BaseEquipment`), and connected elements, with cycle detection for panel loops.
-- Uses only parameters present in the model (panel name, circuit number, rating, wire size, voltage, poles/phase, apparent load). Missing values are marked `TBC`; breaker ratings and cable sizes are never calculated or guessed.
-- Groups multiple end loads cleanly by circuit (e.g. `Ckt L1: Lighting Fixtures x 8`).
-- Stamps **`For coordination only - to be verified by responsible engineer`** on the view.
-
-### 3. BMS Schematic
-
-- Reads existing control / data / communication circuits and devices from the Revit model.
-- Auto-generates a BMS Points CSV template populated with selected equipment (`AHU`, `FCU`, `Pump`, `Fan`, `Chiller`), then parses user-filled `AI` / `AO` / `DI` / `DO` rows strictly to draw **Controller → Equipment → Points** without fabricating any point absent from the CSV.
-- Stamps **`For coordination only - to be verified by responsible engineer`** on the view.
-
 ## Updates
 
 Each installed add-in shows an **Updates** panel on the shared tab. Once a day, when Revit starts, it asks GitHub for the latest release. When a newer one exists, the button changes to `Update vX.Y.Z` and a message appears once, with a link to the [download page](https://github.com/Jeffreythaw/AcmvDoc/releases/latest). Nothing is downloaded or installed by itself, and no model, project or user data is sent. To turn the daily check off, set `"CheckForUpdates": false` in `%AppData%\AcmvDoc\acmv-doc-config.json`. Versions before 0.4.0 do not have this and must be updated by hand.
@@ -80,6 +81,15 @@ Each installed add-in shows an **Updates** panel on the shared tab. Once a day, 
 ## Clash Check add-in (`Clash Check` panel)
 
 Checks selectable **ACMV services** (ducts, duct fittings/accessories, air terminals, flex ducts, ACMV pipes, pipe fittings/accessories, mechanical equipment) against selectable **target categories** (structural framing, columns, floors, walls, ceilings, sprinklers, cable trays, conduits, other pipes, and Generic Models) across the host model and selected `RevitLinkInstance` links, scoped to **Whole Model**, **Active View**, or **Selected Level(s)**. **The add-in never moves or edits ducts, pipes, or any model geometry.**
+
+### Running and reviewing a check
+
+- In Setup, **Self-test** runs eight in-memory solid checks without a transaction. Check the expected and actual values for 100 mm overlap, 30/50/60 mm gaps, touching, a pipe inside a beam, a rotated duct and a translated link.
+- Side A excludes pipe runs, fittings and accessories classified as Fire Protection*, Sanitary, Vent or Domestic*. An ACMV token in the system name or abbreviation keeps them in (condensate, CD, CDP, chilled, CHW*, CW*, refrigerant). Unknown classifications stay in. Side B retains other services. Results and CSV show the Side A exclusion count.
+- Linked elements in a plan use the crop's XY bounds at all heights. Read progress covers boxes and nearby solids. Cancel during reading stops without a report. Checked totals include elements cleared by box separation, with that count shown separately. Missing boxes are Not Checked.
+- Keep Results open while working. It shows a snapshot. Run again after model edits to replace it. Switch back to the checked project before using Zoom or Save. Closing the project closes Results.
+- Click a column header to sort. Double-click a row in Clashes, Groups or Duplicates to zoom. Host A is red and host B blue in the managed view only. The next zoom clears prior colours. Linked elements are identified by link and ElementId. The **Opening / sleeve?** filter shows potential penetrations through walls, floors and roofs. Confirmed overlaps stay in the main list.
+- Select one or more clashes to save a review together. Rows change only after Revit commits the save. Damaged history stops the check or save. If history changed while Results was open, run again before saving.
 
 ### Pre-check and link verification
 
@@ -93,7 +103,7 @@ Checks selectable **ACMV services** (ducts, duct fittings/accessories, air termi
 ### Detection, classification, and coverage guarantees
 
 - **Two-stage check**: Link-transformed bounding-box broad-phase followed by solid boolean intersection and surface distance narrow-phase. Any check that falls back to bounding boxes alone is **never marked `Confirmed`** — it is always marked **`Uncertain`**.
-- **Outer-insulation clearance**: Clearance is measured from the outside of modeled insulation (`gap < clearanceMm` = Clearance issue, e.g., `49 mm` fails a `50 mm` clearance check while `50 mm` and `51 mm` pass). When insulation is not modeled on ducts/pipes, configured assumed thicknesses (`AssumedDuctInsulationMm` / `AssumedPipeInsulationMm`, default `25 mm`) are applied and the finding is marked **`assumed`** (`Uncertain`).
+- **Outer-insulation clearance**: Clearance is measured from the outside of modeled insulation (`gap < clearanceMm` = Clearance issue, e.g., `49 mm` fails a `50 mm` clearance check while `50 mm` and `51 mm` pass). For missing insulation the default assumption is 25 mm per applicable side. `ClashCheck.NotInsulatedClassifications` defaults to Exhaust Air, Fire Protection*, Sanitary and Vent. The ACMV token exception above retains the assumption, as does a blank classification. A trailing * matches a prefix. Assumed clearance findings are uncertain. A real intersection shows measured overlap only, with the assumption in Notes.
 - **Four result classes**: `Confirmed` (verified solid intersection), `Clearance` (separated, strictly below required clearance), `Uncertain` (assumed insulation, Generic Model with uncertain category, box-only fallback, or user-continued misaligned link), and `Not Checked` (unloaded link, closed workset, no 3D solid, CAD import, or user cancellation mid-run).
 - **Exclusions & duplicates**: Directly connected MEP elements and insulation paired with its own host are excluded. Overlapping elements of the same category, size, and location are separated into a dedicated **Duplicates** list.
 - **Coverage first**: The top of both the results window and CSV report displays total / checked / not-checked counts and reasons. **Whenever any item is `Not Checked` (or unloaded/closed/cancelled), the tool never displays `"0 clash"` or `"No clashes"`.**
@@ -137,7 +147,7 @@ Checks selectable **ACMV services** (ducts, duct fittings/accessories, air termi
 
 | Application | Available | Limits |
 | --- | --- | --- |
-| Revit 2025 / 2026 | View template, sheet PDF & CP 83 DWG, CSV register, MEP/SLD/BMS Schematics + Pre-Check, ACMV Clash Check, ACMV Model Check (report-only) | Windows workflow verification pending. Some 3D/shaded views may rasterize. Unmodeled/site items cannot be checked. |
+| Revit 2025 / 2026 | Auto Tag, View template, sheet PDF & CP 83 DWG, CSV register, MEP Schematic + Pre-Check, ACMV Clash Check, ACMV Model Check (report-only) | Windows workflow verification pending. Some 3D/shaded views may rasterize. Unmodeled/site items cannot be checked. |
 | Blender with Bonsai | IFC materials, classification CSV and SVG CSS | No sheet PDF or DWG export |
 | FreeCAD | IFC styling, Draft layers, plan DXF, PDF and CSV | Requires a separate preset copy or environment variable |
 | CADCraft | Metric DXF template, layer updates and CLI generation | No in-app extension. Existing entity overrides remain. |
@@ -198,13 +208,13 @@ DWG export assigns colours by category (ducts or pipes), not by individual syste
 
 ## Print / Vector PDF / AutoCAD CTB Consistency Test Steps
 
-1. **Apply View Template**: Open an ACMV Revit model containing Arch/Struct links, non-ACMV MEP services, and ACMV systems. Select target sheets or floor plans and click **`1. Setup & Apply View Template`**.
+1. **Apply View Template**: Open an ACMV Revit model containing Arch/Struct links, non-ACMV MEP services, and ACMV systems. Select target sheets or floor plans and click **`Setup & Apply View Template`**.
    - Verify Arch/Struct links and Electrical/Plumbing/Fire categories display thin muted grey halftone.
    - Verify Supply Air, Return Air, Exhaust Air, Fresh Air, Smoke Control, CHWS/CHWR, Condensate, and ACMV Equipment display sharp colored linework.
    - Verify `DisplayStyle = HiddenLine` and Shadows, Depth Cueing, and Sketchy Lines are all OFF.
-2. **Generate Schematic & Place on Sheet**: Click **`MEP Schematic`** (or **`Electrical SLD`** / **`BMS Schematic`**), review the Pre-Check window, draw into a Drafting View, confirm post-draw count verification matches, add a manual note to test Extensible Storage regeneration, and place the Drafting View onto a Sheet.
+2. **Generate Schematic & Place on Sheet**: Click **`MEP Schematic`**, review the Pre-Check window, draw into a Drafting View, confirm post-draw count verification matches, add a manual note to test Extensible Storage regeneration, and place the Drafting View onto a Sheet.
 3. **Verify Revit Line Weights Table**: In Revit, open `Manage > Additional Settings > Line Weights` and verify scale `1:100` matches ISO pen widths (`LW1=0.09`, `LW4=0.25`, `LW5=0.35`, `LW6=0.50`, `LW7=0.70 mm`).
-4. **Run Batch Export**: Select 2–3 sheets (including the schematic sheet) and click **`2. Export PDF + DWG Pack`**.
+4. **Run Batch Export**: Select 2–3 sheets (including the schematic sheet) and click **`Export PDF + DWG Pack`**.
 5. **Check Vector PDF Sharpness & File Size**:
    - Open an exported PDF in Adobe Acrobat / Bluebeam / Chrome and zoom to **800%–1600%**. Lines, duct edges, schematic symbols, and tags must remain crisp vectors (no pixelation).
    - Check `Drawing_Register.csv` -> `PDF Size (KB)` column to confirm compact vector file size.

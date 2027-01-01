@@ -517,7 +517,7 @@ SectionGroup /e "Revit 2025" SECGRP_R25
 
   Section "Schematic" SEC_R25_SCHEM
     SetShellVarContext current
-    DetailPrint "Installing Schematic (MEP / Electrical SLD / BMS) for Autodesk Revit 2025..."
+    DetailPrint "Installing MEP Schematic for Autodesk Revit 2025..."
 
     SetOutPath "$APPDATA\Autodesk\Revit\Addins\2025"
     File "${R25_SCHEM_DIR}/AcmvDoc.Schematic.addin"
@@ -569,7 +569,7 @@ SectionGroup /e "Revit 2026" SECGRP_R26
 
   Section "Schematic" SEC_R26_SCHEM
     SetShellVarContext current
-    DetailPrint "Installing Schematic (MEP / Electrical SLD / BMS) for Autodesk Revit 2026..."
+    DetailPrint "Installing MEP Schematic for Autodesk Revit 2026..."
 
     SetOutPath "$APPDATA\Autodesk\Revit\Addins\2026"
     File "${R26_SCHEM_DIR}/AcmvDoc.Schematic.addin"
@@ -771,13 +771,13 @@ SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SECGRP_R25} "Add-in components for Autodesk Revit 2025 (%AppData%\Autodesk\Revit\Addins\2025\)."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_R25_DOC} "View Template setup, Vector PDF + CP 83 DWG batch export, Drawing Register, and Config Folder commands for Revit 2025."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_R25_SCHEM} "MEP Schematic, Electrical SLD, and BMS Schematic generator with pre-check and post-draw count verification for Revit 2025."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_R25_DOC} "Start Here readiness check, Auto Tag (open model and loaded links), View Template, PDF + CP 83 DWG export, and Config Folder for Revit 2025."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_R25_SCHEM} "MEP Schematic generator with pre-check and post-draw count verification for Revit 2025."
   !insertmacro MUI_DESCRIPTION_TEXT ${SEC_R25_CLASH} "ACMV Clash Check with link alignment pre-check, solid intersection & outer-insulation clearance, ACMV_Clash 3D zoom, local status tracking, and CSV export for Revit 2025."
   !insertmacro MUI_DESCRIPTION_TEXT ${SEC_R25_MODEL} "Report-only ACMV Model Check (12 QA rules, per-rule coverage, ACMV_ModelCheck 3D zoom, local status tracking, and formula-safe CSV export) for Revit 2025."
   !insertmacro MUI_DESCRIPTION_TEXT ${SECGRP_R26} "Add-in components for Autodesk Revit 2026 (%AppData%\Autodesk\Revit\Addins\2026\)."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_R26_DOC} "View Template setup, Vector PDF + CP 83 DWG batch export, Drawing Register, and Config Folder commands for Revit 2026."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_R26_SCHEM} "MEP Schematic, Electrical SLD, and BMS Schematic generator with pre-check and post-draw count verification for Revit 2026."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_R26_DOC} "Start Here readiness check, Auto Tag (open model and loaded links), View Template, PDF + CP 83 DWG export, and Config Folder for Revit 2026."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_R26_SCHEM} "MEP Schematic generator with pre-check and post-draw count verification for Revit 2026."
   !insertmacro MUI_DESCRIPTION_TEXT ${SEC_R26_CLASH} "ACMV Clash Check with link alignment pre-check, solid intersection & outer-insulation clearance, ACMV_Clash 3D zoom, local status tracking, and CSV export for Revit 2026."
   !insertmacro MUI_DESCRIPTION_TEXT ${SEC_R26_MODEL} "Report-only ACMV Model Check (12 QA rules, per-rule coverage, ACMV_ModelCheck 3D zoom, local status tracking, and formula-safe CSV export) for Revit 2026."
 !insertmacro MUI_FUNCTION_DESCRIPTION_END

@@ -23,7 +23,6 @@ public static partial class SchematicClassifier
     public const string StyleKeyGrid = "__GRID__";
     public const string StyleKeyUnknown = "__UNKNOWN__";
     public const string StyleKeyAlert = "__ALERT__";
-    public const string CoordinationDisclaimerText = "For coordination only - to be verified by responsible engineer";
     public const string IncompleteBannerText = "INCOMPLETE - see check report";
 
     [GeneratedRegex(@"[^A-Za-z0-9_]", RegexOptions.Compiled)]
@@ -257,9 +256,6 @@ public static partial class SchematicClassifier
 
     public static string FormatEdgeCallout(SchematicGraphEdge edge)
     {
-        if (!string.IsNullOrWhiteSpace(edge.CustomCallout))
-            return edge.CustomCallout.Trim();
-
         var sysPrefix = string.IsNullOrWhiteSpace(edge.SystemDisplayName)
             ? $"SYS:{TbcText}"
             : edge.SystemDisplayName.Trim();

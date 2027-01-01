@@ -18,9 +18,6 @@ public enum SchematicCheckCode
     UnconnectedConnector = 101,
     DisconnectedSystem = 102,
     MissingSourceEquipment = 103,
-    PanelCycle = 104,
-    InvalidBmsCsv = 105,
-    UnknownBmsEquipment = 106,
 
     // Warnings (advisory; do not block drawing)
     MissingMark = 200,
@@ -149,13 +146,11 @@ public static class SchematicModelChecker
         // 3. Error: Disconnected system (multiple disconnected components within the same named system)
         CheckDisconnectedSystems(byId, findings);
 
-        // 4. Error: Missing source / equipment (no Equipment, Pump, Fan, Panel, or Controller in graph)
+        // 4. Error: Missing source / equipment (no Equipment, Pump, or Fan in graph)
         var hasSourceEquipment = graph.Nodes.Any(n => n.SymbolKind is
             SchematicSymbolKind.Equipment or
             SchematicSymbolKind.Pump or
-            SchematicSymbolKind.Fan or
-            SchematicSymbolKind.Panel or
-            SchematicSymbolKind.Controller);
+            SchematicSymbolKind.Fan);
         if (!hasSourceEquipment)
         {
             var rep = byId.Values.OrderBy(e => e.ElementId).First();
@@ -168,7 +163,7 @@ public static class SchematicModelChecker
                 SchematicClassifier.NormalizeTagOrTbc(rep.Mark),
                 string.IsNullOrWhiteSpace(rep.LevelName) ? SchematicGraphBuilder.UnassignedLevelName : rep.LevelName.Trim(),
                 string.IsNullOrWhiteSpace(rep.SystemName) ? SchematicClassifier.TbcText : rep.SystemName.Trim(),
-                "No source equipment (chiller, AHU, pump, fan, panel, or controller) found in selected network."));
+                "No source equipment (chiller, AHU, pump, or fan) found in selected network."));
         }
 
         // 5. Warnings: Missing Mark, Missing Level, Missing Size, Missing Flow

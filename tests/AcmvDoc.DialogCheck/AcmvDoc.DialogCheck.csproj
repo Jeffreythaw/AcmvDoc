@@ -12,7 +12,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/AcmvDoc.Core/AcmvDoc.Core.csproj" />
-    <Compile Include="../../src/AcmvDoc.Schematic/UI/*.cs;../../src/AcmvDoc.ClashCheck/UI/*.cs;../../src/AcmvDoc.ModelCheck/UI/*.cs" LinkBase="UI" />
+    <Compile Include="../../src/AcmvDoc.Revit/UI/*.cs;../../src/AcmvDoc.Schematic/UI/*.cs;../../src/AcmvDoc.ClashCheck/UI/*.cs;../../src/AcmvDoc.ModelCheck/UI/*.cs" LinkBase="UI" />
     <Compile Include="../../src/Shared/ScaledDialog.cs;../../src/Shared/Ui.cs;../../src/Shared/BusyWindow.cs" LinkBase="Shared" />
   </ItemGroup>
 </Project>

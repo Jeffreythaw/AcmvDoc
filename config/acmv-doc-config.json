@@ -474,6 +474,7 @@
     "LinkAlignmentToleranceMm": 5.0,
     "AssumedDuctInsulationMm": 25.0,
     "AssumedPipeInsulationMm": 25.0,
+    "NotInsulatedClassifications": ["Exhaust Air", "Fire Protection*", "Sanitary", "Vent"],
     "DuplicatePositionToleranceMm": 5.0,
     "DuplicateSizeToleranceMm": 5.0,
     "ClusterDistanceMm": 500.0,

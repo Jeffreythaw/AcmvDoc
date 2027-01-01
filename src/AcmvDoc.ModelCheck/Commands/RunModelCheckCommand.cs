@@ -31,14 +31,14 @@ public sealed class RunModelCheckCommand : SafeCommand
         var uiDoc = commandData.Application.ActiveUIDocument;
         if (uiDoc?.Document is null)
         {
-            RevitTaskDialog.Show("ACMV Model Check", "Open a Revit project before running Model Check.");
+            message = "Open a Revit project before running Model Check. No report was made.";
             return Result.Cancelled;
         }
 
         var doc = uiDoc.Document;
         if (doc.IsFamilyDocument)
         {
-            RevitTaskDialog.Show("ACMV Model Check", "Model Check is intended for Revit project (.rvt) documents, not family documents.");
+            message = "Model Check works on Revit project (.rvt) files, not family files. No report was made.";
             return Result.Cancelled;
         }
 
@@ -46,9 +46,10 @@ public sealed class RunModelCheckCommand : SafeCommand
         var loadedConfig = UserConfigStorage.LoadActiveConfig(assemblyDir, out var configPath);
         if (!loadedConfig.IsValid || loadedConfig.Config is null)
         {
+            CommandLog.Write($"{Title}: invalid config at '{configPath}' ({loadedConfig.Errors.Count} error(s))");
             RevitTaskDialog.Show(
                 "ACMV Model Check - Config Error",
-                $"Failed to load config ({configPath}):\n" + string.Join("\n", loadedConfig.Errors));
+                $"No model check was run. Fix the configuration errors in {configPath}:\n\n" + string.Join("\n", loadedConfig.Errors));
             return Result.Failed;
         }
 
@@ -77,6 +78,10 @@ public sealed class RunModelCheckCommand : SafeCommand
         var selectedPlanViewIds = setupDlg.GetSelectedPlanViewIds();
         var scope = setupDlg.SelectedScope;
 
+        CommandLog.Write(
+            $"{Title}: setup scope={scope}, rules={enabledRules.Count}, includeHost={setupDlg.IncludeHostModel}, "
+            + $"links={selectedLinkIds.Count}/{links.Count}, tagPlanViews={selectedPlanViewIds.Count}");
+
         var scopeDesc = scope switch
         {
             ModelCheckScopeKind.ActiveView => activeView?.Name ?? "Active View",
@@ -91,7 +96,17 @@ public sealed class RunModelCheckCommand : SafeCommand
         scopeDesc += $" | Models: {string.Join(", ", includedModels)}";
 
         // 2. Read-only extraction & cancelable evaluation
-        var statusStore = ModelCheckStatusStorageService.Load(doc);
+        ModelCheckStatusStore statusStore;
+        try
+        {
+            statusStore = ModelCheckStatusStorageService.Load(doc);
+        }
+        catch (InvalidDataException ex)
+        {
+            message = $"Saved Model Check review history is damaged and could not be read ({ex.Message}). No report was made.";
+            return Result.Cancelled;
+        }
+
         var runOptions = new ModelCheckRunOptions(
             EnabledRules: enabledRules,
             Scope: scope,
@@ -114,6 +129,10 @@ public sealed class RunModelCheckCommand : SafeCommand
                 selectedPlanViewIds: selectedPlanViewIds,
                 config: checkConfig);
 
+            CommandLog.Write(
+                $"{Title}: extracted elements={extracted.Elements.Count}, preNotChecked={extracted.PreExistingNotChecked.Count}, "
+                + $"skippedDemolished={extracted.SkippedDemolishedCount}, skippedNonPrimary={extracted.SkippedNonPrimaryDesignOptionCount}");
+
             report = ModelCheckEvaluator.Evaluate(
                 input: extracted,
                 options: runOptions,
@@ -123,6 +142,11 @@ public sealed class RunModelCheckCommand : SafeCommand
 
             progressDlg.Close();
         }
+
+        CommandLog.Write(
+            $"{Title}: evaluated elements={report.Coverage.TotalElementsInScope}, errors={report.Coverage.ErrorCount}, "
+            + $"warnings={report.Coverage.WarningCount}, uncertain={report.Coverage.UncertainCount}, "
+            + $"notChecked={report.NotCheckedItems.Count}, cancelled={report.Coverage.WasCancelled}");
 
         // 3. Interactive results window
         var currentUser = !string.IsNullOrWhiteSpace(commandData.Application.Application.Username)

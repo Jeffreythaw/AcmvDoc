@@ -67,6 +67,7 @@ public static class UpdateRibbon
             ToolTip = $"AcmvDoc v{UpdateCheck.CurrentVersion.ToString(3)}. Looks for a newer release on GitHub. No project data is sent.",
             AvailabilityClassName = typeof(AlwaysAvailable).FullName
         };
+        RibbonIcon.Apply(data);
         return application.CreateRibbonPanel(tabName, PanelName).AddItem(data) as PushButton;
     }
 

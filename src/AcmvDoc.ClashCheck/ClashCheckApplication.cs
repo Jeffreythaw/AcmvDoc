@@ -48,7 +48,9 @@ public sealed class ClashCheckApplication : IExternalApplication
                 LongDescription = "Runs pre-check verification (unloaded links, closed worksets, link timestamps, grid/level alignment), performs bounding-box filtering plus solid intersection and outer-insulation clearance checks, separates duplicates, reports coverage gaps without ever falsely claiming zero clashes, isolates clashes in dedicated 3D view ACMV_Clash, persists review statuses locally inside the project, and exports formula-safe CSV reports without moving any model geometry."
             };
 
+            RibbonIcon.Apply(btnClash);
             panel.AddItem(btnClash);
+            application.ControlledApplication.DocumentClosing += OnClosing;
             AcmvDoc.Updates.UpdateRibbon.TryAdd(application, tabName);
             return Result.Succeeded;
         }
@@ -59,8 +61,13 @@ public sealed class ClashCheckApplication : IExternalApplication
         }
     }
 
+    private static void OnClosing(object? sender, Autodesk.Revit.DB.Events.DocumentClosingEventArgs args) =>
+        ClashResultsSession.Close(args.Document);
+
     public Result OnShutdown(UIControlledApplication application)
     {
+        application.ControlledApplication.DocumentClosing -= OnClosing;
+        ClashResultsSession.Close();
         return Result.Succeeded;
     }
 

@@ -23,21 +23,22 @@ public static class ClashStatusManager
 
     public static ClashStatusStore Deserialize(string? json)
     {
-        if (string.IsNullOrWhiteSpace(json))
-            return new ClashStatusStore();
-
+        const string message = "Saved clash history is damaged or unsupported. Nothing was overwritten. Restore a valid project backup.";
         try
         {
-            var store = JsonSerializer.Deserialize<ClashStatusStore>(json, JsonOptions);
-            if (store is null)
-                return new ClashStatusStore();
-
-            store.Entries ??= new Dictionary<string, ClashStatusRecord>(StringComparer.Ordinal);
+            var store = JsonSerializer.Deserialize<ClashStatusStore>(json ?? "", JsonOptions);
+            if (store?.SchemaVersion != "1.0" || store.Entries is null ||
+                store.Entries.Any(pair => pair.Value is not { Geometry.First.BoundsMm: not null, Geometry.Second.BoundsMm: not null } record
+                    || string.IsNullOrWhiteSpace(pair.Key) || record.UpdatedBy is null || record.Reason is null
+                    || string.IsNullOrWhiteSpace(record.Geometry.First.UniqueId) || string.IsNullOrWhiteSpace(record.Geometry.Second.UniqueId)
+                    || pair.Key != record.ClashKey || !Enum.IsDefined(record.Status)
+                    || !ValidateStatusUpdate(record.Status, record.Reason, record.UpdatedBy).Success))
+                throw new InvalidDataException(message);
             return store;
         }
-        catch (JsonException)
+        catch (JsonException ex)
         {
-            return new ClashStatusStore();
+            throw new InvalidDataException(message, ex);
         }
     }
 
@@ -103,5 +104,21 @@ public static class ClashStatusManager
         }
 
         return (stored.Status, false, stored.UpdatedBy, stored.UpdatedAtUtc, stored.Reason);
+    }
+
+    public static void SaveStatuses(ClashStatusStore store, IEnumerable<ClashFinding> findings,
+        ClashReviewStatus status, string user, string reason, DateTimeOffset time,
+        Action<ClashStatusStore> save)
+    {
+        var pending = new ClashStatusStore
+        {
+            SchemaVersion = store.SchemaVersion,
+            Entries = new(store.Entries, store.Entries.Comparer)
+        };
+        foreach (var finding in findings)
+            UpsertStatus(pending, finding, status, user, reason, time);
+
+        save(pending);
+        store.Entries = pending.Entries;
     }
 }

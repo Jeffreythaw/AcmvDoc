@@ -2,6 +2,7 @@
 
   <PropertyGroup>
     <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -69,8 +70,16 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />
+    <Compile Include="../Shared/RibbonIcon.cs" Link="Shared/RibbonIcon.cs" />
+    <EmbeddedResource Include="Icons/*.png;../Shared/Icons/*.png" LogicalName="%(Filename)%(Extension)" />
     <Compile Include="../Shared/UpdateRibbon.cs" Link="Shared/UpdateRibbon.cs" />
     <Compile Include="../Shared/SafeCommand.cs" Link="Shared/SafeCommand.cs" />
     <Compile Include="../Shared/CommandLog.cs" Link="Shared/CommandLog.cs" />
+    <Compile Include="../Shared/ScaledDialog.cs" Link="Shared/ScaledDialog.cs" />
+    <Compile Include="../Shared/Ui.cs" Link="Shared/Ui.cs" />
+    <Compile Include="../Shared/BusyWindow.cs" Link="Shared/BusyWindow.cs" />
   </ItemGroup>
 </Project>

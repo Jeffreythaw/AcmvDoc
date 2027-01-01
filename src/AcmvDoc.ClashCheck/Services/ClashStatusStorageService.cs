@@ -36,7 +36,7 @@ public static class ClashStatusStorageService
         return ClashStatusManager.Deserialize(json);
     }
 
-    public static void Save(Document document, ClashStatusStore store)
+    public static void Save(Document document, ClashStatusStore expected, ClashStatusStore store)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(store);
@@ -44,6 +44,10 @@ public static class ClashStatusStorageService
         var projectInfo = document.ProjectInformation
             ?? throw new InvalidOperationException("Document ProjectInformation element is unavailable.");
 
+        var current = Load(document);
+        if (current.Entries.Count != expected.Entries.Count ||
+            current.Entries.Any(pair => !expected.Entries.TryGetValue(pair.Key, out var previous) || previous != pair.Value))
+            throw new InvalidOperationException("Review history changed. Run Clash Check again before saving.");
         var json = ClashStatusManager.Serialize(store);
 
         using var tx = new Transaction(document, "Save ACMV Clash Check Statuses");

@@ -45,7 +45,7 @@ public sealed class ClashProgressDialog : ScaledDialog
             _progressBar.Value = Math.Clamp(current, 0, total);
         }
 
-        _lblStatus.Text = $"{current}/{total} - {statusText}";
+        _lblStatus.Text = total > 0 ? $"{current}/{total} - {statusText}" : $"{statusText}: {current}";
         System.Windows.Forms.Application.DoEvents();
     }
 

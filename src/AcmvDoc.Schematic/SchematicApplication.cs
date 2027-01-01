@@ -8,7 +8,7 @@ namespace AcmvDoc.Schematic;
 
 /// <summary>
 /// Standalone Revit IExternalApplication entry point for the Schematic add-in.
-/// Exposes MEP Schematic, Electrical SLD, and BMS Schematic under a single "Schematic" panel
+/// Exposes MEP Schematic under a "Schematic" panel
 /// on the shared ribbon tab configured in %AppData%\AcmvDoc\tab-name.txt (default "ACMV"),
 /// regardless of whether AcmvDoc.Revit or AcmvDoc.Schematic loads first.
 /// </summary>
@@ -49,29 +49,8 @@ public sealed class SchematicApplication : IExternalApplication
                 LongDescription = "Reads all PipingSystem and MechanicalSystem definitions from the Revit model, runs pre-check validation with click-to-zoom and CSV export, builds a level-banded schematic with vertical risers and configurable symbols (no external families), groups repeated branch terminals, preserves user annotations via Extensible Storage, and verifies drawn counts."
             };
 
-            var btnSld = new PushButtonData(
-                name: "ACMV_GenerateElectricalSld",
-                text: "Electrical\nSLD",
-                assemblyName: assemblyPath,
-                className: typeof(GenerateElectricalSldCommand).FullName)
-            {
-                ToolTip = "Pre-check and generate an Electrical Single-Line Diagram (MSB -> SMSB -> DB -> Load) Drafting View.",
-                LongDescription = "Builds a multi-tier Electrical SLD strictly from Revit ElectricalSystem and panel parameters (marking missing ratings/cable sizes as TBC without guessing), groups loads by circuit, checks for panel feed cycles, and stamps the engineering coordination disclaimer."
-            };
-
-            var btnBms = new PushButtonData(
-                name: "ACMV_GenerateBmsSchematic",
-                text: "BMS\nSchematic",
-                assemblyName: assemblyPath,
-                className: typeof(GenerateBmsSchematicCommand).FullName)
-            {
-                ToolTip = "Export BMS points CSV template, pre-check, and generate a BMS Control & Points schematic Drafting View.",
-                LongDescription = "Draws model control/data/communication circuits and user-supplied BMS points (AI/AO/DI/DO) from a CSV template populated with selected equipment (AHU, FCU, pump, fan, chiller), never fabricating unlisted points, and stamps the engineering coordination disclaimer."
-            };
-
+            RibbonIcon.Apply(btnMep);
             panel.AddItem(btnMep);
-            panel.AddItem(btnSld);
-            panel.AddItem(btnBms);
             AcmvDoc.Updates.UpdateRibbon.TryAdd(application, tabName);
 
             return Result.Succeeded;

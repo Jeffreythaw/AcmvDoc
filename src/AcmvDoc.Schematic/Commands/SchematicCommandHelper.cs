@@ -14,7 +14,7 @@ using RevitTaskDialog = Autodesk.Revit.UI.TaskDialog;
 namespace AcmvDoc.Schematic.Commands;
 
 /// <summary>
-/// Shared orchestration helper for MEP Schematic, Electrical SLD, and BMS Schematic commands:
+/// Shared orchestration helper for the MEP Schematic command:
 /// pre-check dialog with click-to-select/zoom & CSV export, single-engine Drafting View render,
 /// post-draw equipment/terminal count verification, and summary reporting.
 /// </summary>
@@ -84,24 +84,22 @@ internal static class SchematicCommandHelper
         MepSchematicGraph graph,
         SchematicPreCheckReport preCheck,
         bool drawAnywayWithErrors,
-        string? coordinationDisclaimer,
         string checkCsvPath,
         string? diagnosticsCsvPath,
         string exportFolderNote,
+        int readElementCount,
         ref string message)
     {
         if (graph.IsEmpty)
         {
-            RevitTaskDialog.Show(
-                dialogCaption,
-                "Nothing to draw for the selected items. No changes were made.");
+            CommandLog.Write($"{schematicType}: stopped — graph is empty (readElements={readElementCount})");
+            message = $"Read {readElementCount} element(s) from the selected system(s), but nothing could be drawn into a schematic. No Drafting View was created or changed.";
             return Result.Cancelled;
         }
 
         var layoutOpts = new SchematicLayoutOptions(
             MarkIncomplete: drawAnywayWithErrors && preCheck.HasErrors,
-            BrokenElementIds: drawAnywayWithErrors ? preCheck.GetErrorElementIds() : null,
-            CoordinationDisclaimer: coordinationDisclaimer);
+            BrokenElementIds: drawAnywayWithErrors ? preCheck.GetErrorElementIds() : null);
 
         var layout = SchematicLayoutEngine.ComputeLayout(graph, config, title, layoutOpts);
 
@@ -120,12 +118,23 @@ internal static class SchematicCommandHelper
         }
         if (renderReport.ViewId == ElementId.InvalidElementId)
         {
-            message = $"Failed to create or update Drafting View '{targetViewName}': {string.Join("; ", renderReport.Warnings)}";
+            var reason = renderReport.Warnings.Count > 0
+                ? string.Join("; ", renderReport.Warnings)
+                : "No Drafting View could be created or updated.";
+            CommandLog.Write($"{schematicType}: failed to create/update '{targetViewName}': {reason}");
+            RevitTaskDialog.Show(
+                "ACMV - MEP Schematic Failed",
+                $"Failed to create or update Drafting View '{targetViewName}'. No changes were saved.\n\nReason: {reason}");
             return Result.Failed;
         }
 
         // Post-draw verification: verify graph equipment/terminal count matches drawn count (including grouped items)
         var postCheck = SchematicModelChecker.VerifyPostDrawCounts(graph, layout, renderReport.RenderedNodeIds, renderReport.CreatedTextNotes);
+        CommandLog.Write(
+            $"{schematicType}: rendered view='{renderReport.ViewName}', created={renderReport.ViewCreated}, "
+            + $"nodes={graph.Nodes.Count}, edges={graph.Edges.Count}, lines={renderReport.CreatedDetailLines}, "
+            + $"arcs={renderReport.CreatedDetailArcs}, regions={renderReport.CreatedFilledRegions}, "
+            + $"texts={renderReport.CreatedTextNotes}, postCheckMatch={postCheck.IsMatch}");
 
         var draftingView = renderReport.ViewId.ToElementOrDefault<ViewDrafting>(uiDoc.Document);
         if (draftingView is not null)
@@ -148,10 +157,6 @@ internal static class SchematicCommandHelper
         summary.AppendLine($"Pre-check: {preCheck.ErrorCount} Error(s), {preCheck.WarningCount} Warning(s)"
             + (drawAnywayWithErrors ? " [Drawn with INCOMPLETE markers]" : string.Empty));
         summary.AppendLine($"Post-draw count check: {postCheck.Summary}");
-
-        if (!string.IsNullOrWhiteSpace(coordinationDisclaimer))
-            summary.AppendLine($"Required note: {coordinationDisclaimer}");
-
         summary.AppendLine($"Config: {configPath}");
         if (exportFolderNote.Length > 0)
             summary.AppendLine(exportFolderNote);

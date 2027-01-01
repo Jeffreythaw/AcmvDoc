@@ -12,6 +12,15 @@ public static class ExportFolder
 {
     public const string DefaultSubfolder = "ACMV_Export";
 
+    public static string RunPath(string root, DateTimeOffset now)
+    {
+        var stamp = now.ToOffset(TimeSpan.FromHours(8)).ToString("yyyyMMdd_HHmmss", System.Globalization.CultureInfo.InvariantCulture);
+        var path = Path.Combine(root, stamp);
+        for (var suffix = 2; Directory.Exists(path) || File.Exists(path); suffix++)
+            path = Path.Combine(root, $"{stamp}_{suffix}");
+        return path;
+    }
+
     public static ExportFolderChoice Resolve(string? modelPath, string? subfolder) =>
         Resolve(
             modelPath,

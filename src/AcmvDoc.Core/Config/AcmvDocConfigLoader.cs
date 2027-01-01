@@ -57,7 +57,9 @@ public static class AcmvDocConfigLoader
     private static readonly HashSet<string> ValidSchematicSymbols = new(StringComparer.OrdinalIgnoreCase)
     {
         "Equipment", "Pump", "Fan", "Valve", "Damper", "AirTerminal", "Sprinkler", "PlumbingFixture",
-        "Panel", "ElectricalLoad", "Controller", "BmsPoint", "GenericBox"
+        "GenericBox",
+        // Legacy symbol names from earlier versions with Electrical SLD / BMS Schematic; kept so existing user configs still load.
+        "Panel", "ElectricalLoad", "Controller", "BmsPoint"
     };
 
     public static string Serialize(AcmvDocConfig config)
@@ -250,6 +252,10 @@ public static class AcmvDocConfigLoader
 
             if (config.ClashCheck.AssumedDuctInsulationMm < 0)
                 errors.Add($"ClashCheck.AssumedDuctInsulationMm ({config.ClashCheck.AssumedDuctInsulationMm}) must be >= 0.");
+
+            if (config.ClashCheck.NotInsulatedClassifications is not { } patterns ||
+                patterns.Any(p => string.IsNullOrWhiteSpace(p) || p.TrimEnd('*').Trim().Length == 0 || p[..^1].Contains('*')))
+                errors.Add("ClashCheck.NotInsulatedClassifications needs names with at most one trailing *.");
 
             if (config.ClashCheck.AssumedPipeInsulationMm < 0)
                 errors.Add($"ClashCheck.AssumedPipeInsulationMm ({config.ClashCheck.AssumedPipeInsulationMm}) must be >= 0.");

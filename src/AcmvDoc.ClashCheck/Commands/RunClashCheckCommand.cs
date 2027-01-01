@@ -31,14 +31,14 @@ public sealed class RunClashCheckCommand : SafeCommand
         var uiDoc = commandData.Application.ActiveUIDocument;
         if (uiDoc?.Document is null)
         {
-            RevitTaskDialog.Show("ACMV Clash Check", "Open a Revit project before running Clash Check.");
+            message = "Open a Revit project before running Clash Check. No report was made.";
             return Result.Cancelled;
         }
 
         var doc = uiDoc.Document;
         if (doc.IsFamilyDocument)
         {
-            RevitTaskDialog.Show("ACMV Clash Check", "Clash Check is intended for Revit project (.rvt) documents, not family documents.");
+            message = "Clash Check works on Revit project (.rvt) files, not family files. No report was made.";
             return Result.Cancelled;
         }
 
@@ -46,15 +46,17 @@ public sealed class RunClashCheckCommand : SafeCommand
         var loadedConfig = UserConfigStorage.LoadActiveConfig(assemblyDir, out var configPath);
         if (!loadedConfig.IsValid || loadedConfig.Config is null)
         {
+            CommandLog.Write($"{Title}: invalid config at '{configPath}' ({loadedConfig.Errors.Count} error(s))");
             RevitTaskDialog.Show(
                 "ACMV Clash Check - Config Error",
-                $"Failed to load config ({configPath}):\n" + string.Join("\n", loadedConfig.Errors));
+                $"No clash check was run. Fix the configuration errors in {configPath}:\n\n" + string.Join("\n", loadedConfig.Errors));
             return Result.Failed;
         }
 
         var appConfig = loadedConfig.Config;
         var clashConfig = appConfig.ClashCheck ?? ClashCheckConfig.CreateDefault();
 
+        ClashResultsSession.Close();
         // 1. Setup dialog
         var links = ClashModelExtractor.ListRevitLinks(doc);
         var hostLevels = ClashModelExtractor.ListHostLevels(doc);
@@ -64,7 +66,8 @@ public sealed class RunClashCheckCommand : SafeCommand
             clashConfig,
             links,
             hostLevels,
-            activeView?.Name ?? "(none)");
+            activeView?.Name ?? "(none)",
+            () => RevitTaskDialog.Show("Clash self-test", ClashSelfTest.Run()));
 
         if (setupDlg.ShowDialog() != DialogResult.OK)
             return Result.Cancelled;
@@ -75,6 +78,10 @@ public sealed class RunClashCheckCommand : SafeCommand
         var selectedLevels = setupDlg.GetSelectedLevelNames();
         var scope = setupDlg.SelectedScope;
         var clearanceMm = setupDlg.ClearanceMm;
+
+        CommandLog.Write(
+            $"{Title}: setup scope={scope}, includeHost={setupDlg.IncludeHostModel}, links={selectedLinkIds.Count}/{links.Count}, "
+            + $"sideACats={selectedSideA.Count}, sideBCats={selectedSideB.Count}, clearanceMm={clearanceMm:0.#}");
 
         var scopeDesc = scope switch
         {
@@ -96,18 +103,23 @@ public sealed class RunClashCheckCommand : SafeCommand
         using var progressDlg = new ClashProgressDialog();
         progressDlg.Show();
         progressDlg.Refresh();
-        var extracted = ClashModelExtractor.Extract(
-            hostDoc: doc,
-            activeView: activeView,
-            includeHostModel: setupDlg.IncludeHostModel,
-            selectedLinkUniqueIds: selectedLinkIds,
-            sideACategories: selectedSideA,
-            sideBCategories: selectedSideB,
-            scope: scope,
-            selectedLevelNames: selectedLevels,
-            searchMarginMm: maxGapMm);
+        ClashExtractionContext extracted;
+        try
+        {
+            extracted = ClashModelExtractor.Extract(doc, activeView, setupDlg.IncludeHostModel,
+                selectedLinkIds, selectedSideA, selectedSideB, scope, selectedLevels, maxGapMm,
+                progressDlg.Token, progressDlg.ReportProgress);
+        }
+        catch (OperationCanceledException) when (progressDlg.Token.IsCancellationRequested)
+        {
+            message = "Reading cancelled. No report was made.";
+            return Result.Cancelled;
+        }
 
         progressDlg.Hide();
+        CommandLog.Write(
+            $"{Title}: extracted sideA={extracted.SideAElements.Count}, sideB={extracted.SideBElements.Count}, "
+            + $"skippedDemolished={extracted.SkippedDemolished}, skippedNonPrimary={extracted.SkippedNonPrimary}");
         scopeDesc += $" | Skipped: {extracted.SkippedDemolished} demolished, {extracted.SkippedNonPrimary} non-primary design option elements";
 
         // 3. Pre-check (unloaded links, closed worksets, link filenames/dates, grid/level alignment, clearance range)
@@ -131,7 +143,13 @@ public sealed class RunClashCheckCommand : SafeCommand
             Config: clashConfig);
 
         // 4. Load existing local project clash statuses & run cancelable evaluation
-        var statusStore = ClashStatusStorageService.Load(doc);
+        ClashStatusStore statusStore;
+        try { statusStore = ClashStatusStorageService.Load(doc); }
+        catch (InvalidDataException ex)
+        {
+            message = ex.Message;
+            return Result.Cancelled;
+        }
         var solidEngine = new RevitSolidIntersectionEngine(extracted.SolidsByElementKey, maxGapMm);
 
         progressDlg.Show();
@@ -150,6 +168,11 @@ public sealed class RunClashCheckCommand : SafeCommand
 
         progressDlg.Close();
 
+        CommandLog.Write(
+            $"{Title}: evaluated confirmed={report.Coverage.ConfirmedCount}, clearance={report.Coverage.ClearanceCount}, "
+            + $"uncertain={report.Coverage.UncertainCount}, duplicates={report.Coverage.DuplicateCount}, "
+            + $"notChecked={report.NotCheckedItems.Count}, cancelled={report.Coverage.WasCancelled}");
+
         // 5. Show interactive results window
         var currentUser = !string.IsNullOrWhiteSpace(commandData.Application.Application.Username)
             ? commandData.Application.Application.Username
@@ -157,28 +180,8 @@ public sealed class RunClashCheckCommand : SafeCommand
 
         var exportDir = ExportFolder.Resolve(doc.PathName, appConfig.Output?.OutputRootSubfolder).FolderPath;
 
-        using var resultsDlg = new ClashResultsDialog(
-            report: report,
-            statusStore: statusStore,
-            currentUserName: currentUser,
-            defaultExportDir: exportDir,
-            onZoomInClashView: region =>
-            {
-                var (ok, msg) = ClashViewIsolator.IsolateAndZoom(
-                    uiDoc,
-                    region,
-                    clashConfig.ClashViewName,
-                    clashConfig.SectionBoxPaddingMm);
-
-                if (!ok)
-                    RevitTaskDialog.Show("ACMV Clash Check", msg);
-            },
-            onSaveStatusStore: updatedStore =>
-            {
-                ClashStatusStorageService.Save(doc, updatedStore);
-            });
-
-        resultsDlg.ShowDialog();
+        new ClashResultsSession(doc).Show(report, statusStore, currentUser, exportDir,
+            clashConfig, commandData.Application.MainWindowHandle);
         return Result.Succeeded;
     }
 }

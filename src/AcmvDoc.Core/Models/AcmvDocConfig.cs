@@ -274,6 +274,7 @@ public sealed class ClashCheckConfig
     public double ClearanceWarningMaxMm { get; set; } = 300.0;
     public double LinkAlignmentToleranceMm { get; set; } = 5.0;
     public double AssumedDuctInsulationMm { get; set; } = 25.0;
+    public List<string> NotInsulatedClassifications { get; set; } = ["Exhaust Air", "Fire Protection*", "Sanitary", "Vent"];
     public double AssumedPipeInsulationMm { get; set; } = 25.0;
     public double DuplicatePositionToleranceMm { get; set; } = 5.0;
     public double DuplicateSizeToleranceMm { get; set; } = 5.0;
