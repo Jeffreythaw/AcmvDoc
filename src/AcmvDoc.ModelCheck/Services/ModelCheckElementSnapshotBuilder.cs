@@ -192,7 +192,7 @@ internal static class ModelCheckElementSnapshotBuilder
         {
             foreach (Connector conn in cm.Connectors)
             {
-                if (conn.Domain == Domain.DomainHvac && conn.ConnectorType != ConnectorType.Logical)
+                if (conn.IsPhysical() && conn.Domain == Domain.DomainHvac)
                 {
                     var lps = UnitUtils.ConvertFromInternalUnits(conn.Flow, UnitTypeId.LitersPerSecond);
                     return Math.Round(lps, 2);

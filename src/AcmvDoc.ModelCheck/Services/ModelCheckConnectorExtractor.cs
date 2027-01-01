@@ -33,9 +33,9 @@ internal static class ModelCheckConnectorExtractor
             var idx = conn.Id;
             try
             {
-                // Logical and electrical connectors have no position or profile; reading them throws.
+                // Non-physical and electrical connectors have no position or profile; reading them throws.
                 var domain = MapDomain(conn.Domain);
-                if (conn.ConnectorType == ConnectorType.Logical
+                if (!conn.IsPhysical()
                     || domain is not (ConnectorDomainKind.Hvac or ConnectorDomainKind.Piping))
                 {
                     continue;

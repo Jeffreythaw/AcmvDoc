@@ -137,7 +137,7 @@ public static partial class MepModelExtractor
 
             foreach (Connector conn in connectorManager.Connectors)
             {
-                if (!allowedDomains.Contains(conn.Domain) || !conn.IsConnected || BelongsToUnselectedSystem(conn, selectedSystemIds))
+                if (!conn.IsPhysical() || !allowedDomains.Contains(conn.Domain) || !conn.IsConnected || BelongsToUnselectedSystem(conn, selectedSystemIds))
                     continue;
 
                 foreach (Connector other in conn.AllRefs)
@@ -396,7 +396,7 @@ public static partial class MepModelExtractor
 
         foreach (Connector conn in manager.Connectors)
         {
-            if (!allowedDomains.Contains(conn.Domain) || BelongsToUnselectedSystem(conn, selectedSystemIds))
+            if (!conn.IsPhysical() || !allowedDomains.Contains(conn.Domain) || BelongsToUnselectedSystem(conn, selectedSystemIds))
                 continue;
 
             var medium = conn.Domain == Domain.DomainHvac ? MepMedium.Ductwork : MepMedium.Piping;

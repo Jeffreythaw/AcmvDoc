@@ -7,7 +7,7 @@
 Unicode True
 
 !ifndef APP_VERSION
-  !define APP_VERSION "0.4.0"
+  !define APP_VERSION "0.5.2"
 !endif
 !ifndef APP_NAME
   !define APP_NAME "AcmvDoc"

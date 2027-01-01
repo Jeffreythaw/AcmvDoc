@@ -54,4 +54,24 @@ public sealed class Cp83LayerMapperTests
         Assert.True(ductRule.AppendSystemClassificationModifier);
         Assert.Equal(150, ductRule.ProjectionAciColor);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LayerModifiers_AlwaysStartWithCategory_BecauseRevitRefusesTheLayerWithoutIt(bool useSystemClassification)
+    {
+        var cfg = AcmvDocConfigDefaults.CreateDefault();
+        cfg.DwgExport.UseSystemClassificationModifier = useSystemClassification;
+
+        foreach (var rule in Cp83LayerMapper.BuildDwgExportLayerRules(cfg))
+        {
+            DwgLayerModifier[] expected = rule.AppendSystemClassificationModifier
+                ? [new(DwgLayerModifierKind.Category, "-"), new(DwgLayerModifierKind.SystemClassification, "")]
+                : [new(DwgLayerModifierKind.Category, "")];
+            Assert.Equal(expected, rule.LayerModifiers);
+        }
+
+        Assert.Equal(useSystemClassification,
+            Cp83LayerMapper.BuildDwgExportLayerRules(cfg).Any(r => r.LayerModifiers.Count == 2));
+    }
 }

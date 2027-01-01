@@ -1,6 +1,6 @@
 # AcmvDoc
 
-> **v0.4.0.** Installation and add-in loading were tested in Revit 2026 on Windows. The remaining workflows still need Windows verification, including Revit 2025. Test on a model copy and review drawings and reports before issue.
+> **v0.5.2.** Installation and add-in loading were tested in Revit 2026 on Windows. The remaining workflows still need Windows verification, including Revit 2025. Test on a model copy and review drawings and reports before issue.
 
 AcmvDoc uses [one ACMV preset](config/acmv-doc-config.json) for Revit documentation, CP 83 export, automated schematic drafting, ACMV clash checking, and report-only ACMV model QA checking. Check project layer requirements, symbol mappings, clash tolerances, model check thresholds, and the Revit line weight table before issuing deliverables.
 
@@ -14,7 +14,7 @@ Both checks include elements crossing the selected level up to the next host lev
 
 ## Windows installation
 
-Close Revit. Download `AcmvDoc-Setup-0.4.0.exe` from the release assets, double-click it, and choose the add-in component(s) per detected Revit version (2025 and/or 2026):
+Close Revit. Download `AcmvDoc-Setup-0.5.2.exe` from the release assets, double-click it, and choose the add-in component(s) per detected Revit version (2025 and/or 2026):
 
 - **Documentation & Export** (`AcmvDoc.addin` / `AcmvDoc.Revit.dll`): Start Here, Auto Tag (open model and loaded links), View Template setup, Vector PDF + CP 83 DWG batch export, Drawing Register, and Config Folder.
 - **Schematic** (`AcmvDoc.Schematic.addin` / `AcmvDoc.Schematic.dll`): Pre-check and Drafting View generator with **MEP Schematic** under the **Schematic** panel.
@@ -25,18 +25,18 @@ All four components are selected by default and at least one component must be c
 
 ### Modify, upgrade, uninstall, and silent install
 
-- **Modify**: Re-run `AcmvDoc-Setup-0.4.0.exe` to see currently installed components, add missing ones, or uncheck components to remove them.
-- **Upgrade from v0.1.0 / v0.2.0 / v0.3.0**: Run `AcmvDoc-Setup-0.4.0.exe` directly over v0.1.0, v0.2.0, or v0.3.0. Previous component choices are preserved, newly added components are preselected for active Revit versions, `%AppData%\AcmvDoc\` is preserved, and existing `acmv-doc-config.json` files without newer sections automatically use built-in defaults.
+- **Modify**: Re-run `AcmvDoc-Setup-0.5.2.exe` to see currently installed components, add missing ones, or uncheck components to remove them.
+- **Upgrade from v0.1.0 / v0.2.0 / v0.3.0**: Run `AcmvDoc-Setup-0.5.2.exe` directly over v0.1.0, v0.2.0, or v0.3.0. Previous component choices are preserved, newly added components are preselected for active Revit versions, `%AppData%\AcmvDoc\` is preserved, and existing `acmv-doc-config.json` files without newer sections automatically use built-in defaults.
 - **Uninstall**: Uninstall via Windows Installed Apps or `%LocalAppData%\AcmvDoc\Uninstall.exe`. Editable settings (`acmv-doc-config.json`, `CTB_Mapping_Guide.csv`, `tab-name.txt`) in `%AppData%\AcmvDoc\` are never deleted.
 - **Silent install examples**:
 
 ```bat
-AcmvDoc-Setup-0.4.0.exe /S
-AcmvDoc-Setup-0.4.0.exe /S /COMPONENTS=doc
-AcmvDoc-Setup-0.4.0.exe /S /COMPONENTS=schematic /REVIT=2026
-AcmvDoc-Setup-0.4.0.exe /S /COMPONENTS=clash /REVIT=2025
-AcmvDoc-Setup-0.4.0.exe /S /COMPONENTS=model /REVIT=2025,2026
-AcmvDoc-Setup-0.4.0.exe /S /COMPONENTS=all /REVIT=2025,2026 /TABNAME=ACMV
+AcmvDoc-Setup-0.5.2.exe /S
+AcmvDoc-Setup-0.5.2.exe /S /COMPONENTS=doc
+AcmvDoc-Setup-0.5.2.exe /S /COMPONENTS=schematic /REVIT=2026
+AcmvDoc-Setup-0.5.2.exe /S /COMPONENTS=clash /REVIT=2025
+AcmvDoc-Setup-0.5.2.exe /S /COMPONENTS=model /REVIT=2025,2026
+AcmvDoc-Setup-0.5.2.exe /S /COMPONENTS=all /REVIT=2025,2026 /TABNAME=ACMV
 ```
 
 ## Start Here (`Documentation & Export` panel)
@@ -173,7 +173,7 @@ python3 -m unittest discover -s tests/integrations
 bash scripts/build-installer.sh
 ```
 
-The installer is written to `dist/AcmvDoc-Setup-0.4.0.exe`. CI skips the CADCraft CLI test when the app is absent. Blender and FreeCAD host checks live under `tests/integrations/run_*_e2e.py` and require the corresponding applications.
+The installer is written to `dist/AcmvDoc-Setup-0.5.2.exe`. CI skips the CADCraft CLI test when the app is absent. Blender and FreeCAD host checks live under `tests/integrations/run_*_e2e.py` and require the corresponding applications.
 
 ## Licensing
 

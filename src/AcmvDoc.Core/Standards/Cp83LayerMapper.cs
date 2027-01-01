@@ -189,4 +189,21 @@ public sealed record DwgLayerMappingRule(
     public string ResolvedLayerName => Cp83LayerMapper.BuildLayerName(
         Cp83LayerBase,
         AppendSystemClassificationModifier ? null : DefaultModifier);
+
+    /// <summary>
+    /// Modifiers in export order. Revit's ExportLayerTable refuses a layer without a Category modifier,
+    /// so it is always first, also when no system classification follows.
+    /// </summary>
+    public IReadOnlyList<DwgLayerModifier> LayerModifiers => AppendSystemClassificationModifier
+        ? [new(DwgLayerModifierKind.Category, "-"), new(DwgLayerModifierKind.SystemClassification, string.Empty)]
+        : [new(DwgLayerModifierKind.Category, string.Empty)];
 }
+
+public enum DwgLayerModifierKind
+{
+    Category,
+    SystemClassification
+}
+
+/// <param name="Separator">Text that follows this modifier in the layer name.</param>
+public sealed record DwgLayerModifier(DwgLayerModifierKind Kind, string Separator);

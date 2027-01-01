@@ -155,11 +155,11 @@ public sealed class DwgCp83ExportService
             info.ClearLayerModifiers();
             info.ClearCutLayerModifiers();
 
-            if (rule.AppendSystemClassificationModifier)
+            foreach (var (kind, separator) in rule.LayerModifiers)
             {
-                var sysClassModifier = new LayerModifier(ModifierType.SystemClassification, "-");
-                info.AddLayerModifier(sysClassModifier);
-                info.AddCutLayerModifier(sysClassModifier);
+                var type = kind == DwgLayerModifierKind.Category ? ModifierType.Category : ModifierType.SystemClassification;
+                info.AddLayerModifier(new LayerModifier(type, separator));
+                info.AddCutLayerModifier(new LayerModifier(type, separator));
             }
 
             if (layerTable.ContainsKey(key))

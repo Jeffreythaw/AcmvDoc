@@ -243,7 +243,7 @@ internal static class AutoTagElementExtractor
 
         foreach (Connector conn in curve.ConnectorManager.Connectors)
         {
-            if (!conn.IsConnected || conn.Domain is not (Domain.DomainHvac or Domain.DomainPiping))
+            if (!conn.IsPhysical() || !conn.IsConnected || conn.Domain is not (Domain.DomainHvac or Domain.DomainPiping))
                 continue;
 
             foreach (Connector other in conn.AllRefs)
@@ -287,7 +287,7 @@ internal static class AutoTagElementExtractor
         var physical = new List<Connector>();
         foreach (Connector c in cm.Connectors)
         {
-            if (c.Domain is Domain.DomainHvac or Domain.DomainPiping)
+            if (c.IsPhysical() && c.Domain is Domain.DomainHvac or Domain.DomainPiping)
                 physical.Add(c);
         }
 

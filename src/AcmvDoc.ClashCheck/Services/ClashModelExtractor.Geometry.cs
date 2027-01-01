@@ -201,7 +201,7 @@ public static partial class ClashModelExtractor
 
         foreach (Connector conn in cm.Connectors)
         {
-            if (!conn.IsConnected)
+            if (!conn.IsPhysical() || !conn.IsConnected)
                 continue;
 
             foreach (Connector other in conn.AllRefs)
