@@ -42,8 +42,8 @@ public sealed class AutoTagDialog : ScaledDialog
         IReadOnlyList<string>? linkNotes = null)
         : base(
             "ACMV - Auto Tag",
-            new Size(700, HasLinkedModels(models) ? 560 : 490),
-            new Size(480, 320))
+            new Size(700, HasLinkedModels(models) ? 700 : 550),
+            new Size(480, HasLinkedModels(models) ? 600 : 440))
     {
         ArgumentNullException.ThrowIfNull(rows);
 
